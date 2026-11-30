@@ -10,6 +10,12 @@ A personal research library for macOS and iPhone. Share a paper, post, repositor
 - Search titles, source text, contributions and tags from **Library**. Open a source to see its brief, original link and related reading. Select a topic chip to explore the graph. Use **Research** to rank evidence, generate a cited answer with Gemini, and save that answer back into the library.
 - On Mac, **⌘N** captures a source, **⌘F** searches, **⌘2** opens the topic graph and **⌘3** opens research. Archived sources can be restored from **Library → Library options → Show archive**.
 
+## Tags, projects and scheduled research
+
+Add tags such as `hive` when you capture a link, or edit the tags on an existing source. Use the **Tags** filter in Library. In **Projects**, choose **New project**, give it a question, and add the tags it should collect. Capturing from inside a project fills in its tags. Tags you add yourself survive automatic enrichment.
+
+A project can run on demand, daily, weekly, or monthly. **Run deep dive** sends a request through your configured notes repository. The library workflow runs while your devices are closed. Choose **Discover papers and GitHub repos** to search Crossref and GitHub in addition to your saved evidence. You can enter a more precise search phrase than the tag name. Gemini synthesizes the evidence when configured. Without a key, the report contains attributed source records and extracts. Open the project after sync to read its findings and follow the citations. **On demand** pauses scheduled runs. Archiving a project also pauses research. The workflow processes up to three due projects per run. Scheduled GitHub jobs can start later than their nominal time.
+
 ## GitHub and Gemini
 
 The default library is **piotrlaczkowski/LibrarianAPP**, a public repository. Captures synced there are public. To use another library, change the owner, repository and branch in **Settings**. Public sources can be restored without signing in. To back up changes, save a fine-grained GitHub token with **Contents → Read and write** for the selected repository on each device. The device keeps pending changes across relaunches. Concurrent edits offer **Keep both versions** in the source reader.
@@ -18,7 +24,7 @@ Enable **Use Gemini on this device** and save a Gemini API key to generate brief
 
 The data repository stores Markdown in `notes/`. New captures use stable UUID filenames. Existing captures keep their original paths. The library workflow compiles source pages, topic pages, backlinks, an index and an ingestion log in `wiki/library/`. Git blob hashes tie generated briefs to their exact input revision. A push updates the wiki and a daily run enriches up to 12 sources. The Monday review links related findings to the sources behind them. Set **GEMINI_API_KEY** in the data repository’s Actions secrets for LLM enrichment. The optional **GEMINI_MODEL** variable selects the model. The default is `gemini-flash-latest`.
 
-To install the same automation in a different data repository, copy [the two workflows](library-workflows/) to its `.github/workflows/` and [build_wiki.py](scripts/build_wiki.py) and [weekly_review.py](scripts/weekly_review.py) to its `scripts/` directory on the default branch. The workflows only write generated wiki pages and weekly reviews.
+To install the same automation in a different data repository, copy [the two workflows](library-workflows/) to its `.github/workflows/` and [build_wiki.py](scripts/build_wiki.py) [weekly_review.py](scripts/weekly_review.py) and [run_deep_dives.py](scripts/run_deep_dives.py) to its `scripts/` directory on the default branch. The workflows write generated wiki pages, weekly reviews and requested project reports under `notes/research-digests/`.
 
 ## Install on your Mac
 

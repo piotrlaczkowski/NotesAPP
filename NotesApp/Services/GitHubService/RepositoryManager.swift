@@ -5,6 +5,7 @@ actor RepositoryManager {
     private let client: GitHubClient
     private let store: NoteRepository
     private let configuration: () -> LibraryRemote
+    private var inspected: [String: Set<String>] = [:]
     private var running: Task<Void, Error>?
     private var lastCatalog: (repository: String, sha: String, briefs: [String: WikiBrief])?
 
@@ -37,7 +38,7 @@ actor RepositoryManager {
         let api = client.forTransfer()
         let files = try await api.tree(repo)
         let local = try await store.snapshot()
-        let known = Set(local.compactMap { $0.remote }.filter { $0.repository == repo.key }.map { $0.path + ":" + $0.sha })
+        let known = (inspected[repo.key] ?? []).union(local.compactMap { $0.remote }.filter { $0.repository == repo.key }.map { $0.path + ":" + $0.sha })
         let changed = files.filter { $0.type == "blob" && $0.path.hasPrefix("notes/") && $0.path.lowercased().hasSuffix(".md") && !known.contains($0.path + ":" + $0.sha) }
         // Checkpoint small batches so interrupted initial restores resume from the last successful batch.
         for start in stride(from: 0, to: changed.count, by: 6) {
@@ -51,6 +52,7 @@ actor RepositoryManager {
                 return result.sorted { $0.dateModified < $1.dateModified }
             }
             try await store.importRemote(notes)
+            inspected[repo.key, default: []].formUnion(batch.map { $0.path + ":" + $0.sha })
         }
         if let file = files.first(where: { $0.path == "wiki/library/catalog.json" }) {
             if lastCatalog?.repository != repo.key || lastCatalog?.sha != file.sha {

@@ -63,6 +63,7 @@ def topics_for(source):
     tags = {normalize(t) for t in (source.get("tags") or []) if isinstance(t, str)} - GENERIC - {""}
     title = normalize(source["title"] + " " + source["summary"][:500])
     tags.update(topic for term, topic in CONCEPTS.items() if term in title)
+    tags.update(normalize(t) for t in (source.get("manualTags") or []) if isinstance(t, str) and t.strip())
     return sorted(tags)[:12] or [normalize(source.get("category") or "Unclassified")]
 
 
@@ -121,7 +122,7 @@ def build(root, key=None, model="gemini-flash-latest", limit=12, analyze=enrich)
         rank = (str(source.get("modified") or source.get("date") or ""), "/general/" not in relative, relative)
         if ident not in versions or rank > versions[ident][0]:
             versions[ident] = (rank, relative, source)
-    sources = {p: s for _, p, s in versions.values() if s.get("archived") is not True}
+    sources = {p: s for _, p, s in versions.values() if s.get("archived") is not True and not s.get("project")}
     attempts = 0
     errors = 0
     for path, source in sorted(sources.items(), key=lambda pair: str(pair[1].get("created") or pair[1].get("date") or ""), reverse=True):
@@ -180,6 +181,9 @@ def build(root, key=None, model="gemini-flash-latest", limit=12, analyze=enrich)
             lines += ["- " + source_link(path, "../sources/") + (" — " + inline(brief["contribution"] or brief["summary"]) if brief["contribution"] or brief["summary"] else "")]
         pages["topics/" + slug(topic) + ".md"] = "\n".join(lines)
     index = ["# Research library", "", f"{len(sources)} sources · {len(groups)} topics · [Ingestion log](log.md)", "", "## Topics", ""]
+    projects = [(p, s) for _, p, s in versions.values() if s.get("project") and not s.get("archived")]
+    if projects:
+        index[-2:] = ["## Projects", ""] + [f"- [{inline(s['title'])}](../../{quote(p)}) · {inline(s['project'].get('question', ''))}" for p, s in sorted(projects)] + ["", "## Topics", ""]
     index += ["- " + topic_link(t, "topics/") + f" ({len(groups[t])})" for t in sorted(groups, key=lambda t: (-len(groups[t]), t))]
     index += ["", "## Sources", ""] + ["- " + source_link(p, "sources/") for p in ordered(sources)]
     pages["index.md"] = "\n".join(index)

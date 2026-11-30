@@ -15,6 +15,13 @@ final class AppState: ObservableObject {
     @Published var section = ContentView.Section.library
     @Published var graphTopic = ""
     @Published var searching = false
+    @Published var tagFilter = ""
+    var captureTags: [String] = []
+
+    func openCapture(tags: [String] = []) {
+        captureTags = tags
+        showingCapture = true
+    }
     private let store = NoteRepository.shared
     private var observers = Set<AnyCancellable>()
     private var processing = false
@@ -129,6 +136,18 @@ final class AppState: ObservableObject {
         await reload()
     }
 
+    func generateBrief(for source: Note) async throws {
+        guard UserDefaults.standard.bool(forKey: "useGemini"), !KeychainHelper.geminiKey.isEmpty else {
+            throw LLMError(message: "Save a Gemini key in Settings to generate a research brief.")
+        }
+        if source.captureStage == nil {
+            var note = source
+            note.captureStage = .extracted
+            try await store.save(note)
+        }
+        await retry(source.id)
+    }
+
     func retry(_ id: UUID) async {
         lastAttempt[id] = nil
         analysisIssue = nil
@@ -163,7 +182,7 @@ final class AppState: ObservableObject {
                     else {
                         note.title = metadata?.openGraphTitle?.nonEmpty ?? metadata?.pageTitle?.nonEmpty ?? note.title
                         note.summary = String((metadata?.openGraphDescription?.nonEmpty ?? metadata?.metaDescription?.nonEmpty ?? raw).prefix(440))
-                        note.tags = Array((metadata?.keywords ?? []).prefix(8))
+                        note.tags = KnowledgeIndex.tags((note.manualTags ?? []) + Array((metadata?.keywords ?? []).prefix(8)))
                         note.captureStage = .extracted
                     }
                     try await store.save(note)
@@ -176,7 +195,7 @@ final class AppState: ObservableObject {
                     guard let title = analysis.title.nonEmpty else { throw LLMError(message: "Gemini returned an empty title.") }
                     note.title = title
                     note.summary = analysis.summary
-                    note.tags = analysis.tags
+                    note.tags = KnowledgeIndex.tags((note.manualTags ?? []) + analysis.tags)
                     if note.url != nil { note.category = analysis.category ?? note.category }
                     note.whatIsIt = analysis.whatIsIt
                     note.whyAdvantageous = analysis.whyAdvantageous

@@ -7,7 +7,7 @@ struct HomeView: View {
     @State private var archived = false
     @State private var selected: Note?
     @State private var results: [Note] = []
-    private var collection: [Note] { state.notes.filter { ($0.archived == true) == archived } }
+    private var collection: [Note] { state.notes.filter { ($0.archived == true) == archived && $0.project == nil } }
     private var kinds: [String] { ["All sources"] + Set(collection.map { $0.category ?? "Unclassified" }).sorted() }
 
     var body: some View {
@@ -28,6 +28,12 @@ struct HomeView: View {
                         Menu {
                             Picker("Source type", selection: $kind) { ForEach(kinds, id: \.self) { Text($0) } }
                         } label: { Label(kind, systemImage: "line.3.horizontal.decrease") }
+                        Menu {
+                            Button("All tags") { state.tagFilter = "" }
+                            ForEach(Set(collection.flatMap { KnowledgeIndex.topics($0) + $0.tags.map(KnowledgeIndex.normalize) }).sorted(), id: \.self) { tag in
+                                Button(tag) { state.tagFilter = tag }
+                            }
+                        } label: { Label(state.tagFilter.nonEmpty ?? "Tags", systemImage: "number") }
                         Spacer()
                         Menu {
                             Button(archived ? "Show library" : "Show archive") { archived.toggle(); kind = "All sources" }
@@ -63,8 +69,11 @@ struct HomeView: View {
             .navigationTitle("Library")
             #endif
             .sheet(item: $selected) { NoteDetailView(note: $0) }
-            .task(id: SearchInput(query: query, kind: kind, archived: archived, notes: state.notes)) {
-                let sources = collection.filter { kind == "All sources" || ($0.category ?? "Unclassified") == kind }
+            .task(id: SearchInput(query: query, kind: kind, tag: state.tagFilter, archived: archived, notes: state.notes)) {
+                let sources = collection.filter { note in
+                    (kind == "All sources" || (note.category ?? "Unclassified") == kind) &&
+                    (state.tagFilter.isEmpty || (KnowledgeIndex.topics(note) + note.tags.map(KnowledgeIndex.normalize)).contains(state.tagFilter))
+                }
                 if query.isEmpty { results = sources; return }
                 let text = query
                 try? await Task.sleep(for: .milliseconds(130))
@@ -76,13 +85,14 @@ struct HomeView: View {
     }
 
     private var captureButton: some View {
-        Button { state.showingCapture = true } label: { Label("Capture", systemImage: "plus") }
+        Button { state.openCapture(tags: state.tagFilter.nonEmpty.map { [$0] } ?? []) } label: { Label("Capture", systemImage: "plus") }
             .buttonStyle(.borderedProminent).tint(.indigo).accessibilityLabel("Capture a source")
     }
 
     private struct SearchInput: Equatable {
         let query: String
         let kind: String
+        let tag: String
         let archived: Bool
         let notes: [Note]
     }

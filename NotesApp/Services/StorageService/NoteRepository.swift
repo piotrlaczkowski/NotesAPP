@@ -47,7 +47,7 @@ actor NoteRepository {
     }
 
     func fetchAll() -> [Note] {
-        ((try? snapshot()) ?? []).filter { $0.archived != true }.sorted { $0.dateCreated > $1.dateCreated }
+        ((try? snapshot()) ?? []).filter { $0.archived != true && $0.project == nil }.sorted { $0.dateCreated > $1.dateCreated }
     }
 
     func fetch(id: UUID) -> Note? { try? snapshot().first { $0.id == id } }
@@ -81,6 +81,10 @@ actor NoteRepository {
             let identity = CaptureItem.identity(for: url)
             if var existing = all.first(where: { $0.url.map(CaptureItem.identity) == identity }) {
                 let old = existing
+                if let tags = item.tags, !tags.isEmpty {
+                    existing.manualTags = KnowledgeIndex.tags((existing.manualTags ?? []) + tags)
+                    existing.tags = KnowledgeIndex.tags(existing.tags + tags)
+                }
                 if existing.archived == true { existing.archived = false }
                 let annotations = (existing.annotation ?? "").components(separatedBy: "\n\n")
                 if !item.text.isEmpty, !annotations.contains(item.text) {
@@ -94,6 +98,8 @@ actor NoteRepository {
         let title = item.url.map { $0.lastPathComponent.removingPercentEncoding?.replacingOccurrences(of: "-", with: " ").nonEmpty ?? $0.host ?? "Web source" } ?? String(item.text.prefix(90)).components(separatedBy: .newlines)[0]
         var note = Note(id: item.id, title: title, summary: "", content: item.url == nil ? item.text : "", url: item.url,
                         category: item.url.map(KnowledgeIndex.category) ?? "Personal Note", dateCreated: item.date, dateModified: item.date)
+        note.manualTags = item.tags.map(KnowledgeIndex.tags)
+        note.tags = note.manualTags ?? []
         note.annotation = item.url == nil ? nil : item.text.nonEmpty
         note.captureStage = item.url == nil ? .extracted : .queued
         try save(note)
@@ -168,6 +174,12 @@ actor NoteRepository {
                         whyAdvantageous: snapshot.whyAdvantageous, keyInsights: snapshot.keyInsights,
                         potentialApplications: snapshot.potentialApplications, impactStatement: snapshot.impactStatement,
                         dateCreated: snapshot.dateCreated)
+        copy.manualTags = snapshot.manualTags
+        copy.project = snapshot.project
+        copy.projectID = snapshot.projectID
+        copy.citations = snapshot.citations
+        copy.researchSlot = snapshot.researchSlot
+        copy.researchRequest = snapshot.researchRequest
         copy.annotation = snapshot.annotation
         copy.captureStage = snapshot.captureStage
         copy.archived = snapshot.archived

@@ -6,6 +6,7 @@ struct AddURLView: View {
     @State private var personal = false
     @State private var text = ""
     @State private var annotation = ""
+    @State private var tagText = ""
     @State private var saving = false
     @State private var error: String?
     @FocusState private var focused: Bool
@@ -27,6 +28,12 @@ struct AddURLView: View {
                     }
                     Section("Why I saved it") { TextField("Optional note", text: $annotation, axis: .vertical).lineLimit(2...5) }
                 }
+                Section("Tags") {
+                    TextField("Separate tags with commas", text: $tagText)
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    #endif
+                }
                 if let error { Text(error).foregroundStyle(.red) }
             }.formStyle(.grouped)
             .navigationTitle("Capture a source")
@@ -37,7 +44,7 @@ struct AddURLView: View {
                         saving = true
                         Task {
                             do {
-                                try await state.capture(.init(url: personal ? nil : link, text: annotation))
+                                try await state.capture(.init(url: personal ? nil : link, text: annotation, tags: KnowledgeIndex.tags(tagText.components(separatedBy: ","))))
                                 dismiss()
                             } catch { self.error = error.localizedDescription }
                             saving = false
@@ -45,7 +52,7 @@ struct AddURLView: View {
                     }.disabled(saving || (personal ? annotation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty : link == nil))
                 }
             }
-        }.onAppear { focused = true }
+        }.onAppear { tagText = state.captureTags.joined(separator: ", "); focused = true }
         #if os(macOS)
         .frame(minWidth: 440, idealWidth: 480, minHeight: 290)
         #endif

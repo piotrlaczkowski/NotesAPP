@@ -8,6 +8,8 @@ struct NoteDetailView: View {
     @State private var related: Note?
     @State private var issue: String?
     @State private var working = false
+    @State private var addingTag = false
+    @State private var newTag = ""
 
     private var current: Note { state.notes.first { $0.id == note.id } ?? note }
     var body: some View {
@@ -48,9 +50,17 @@ struct NoteDetailView: View {
                     }
                     detail("Applications", n.potentialApplications.nonEmpty)
                     detail("Impact", n.impactStatement.nonEmpty)
-                    detail("My note", n.url == nil ? n.content : n.annotation)
-                    if n.captureStage == .extracted, brief?.model == nil, UserDefaults.standard.bool(forKey: "useGemini") {
-                        Button("Generate research brief") { run { await state.retry(n.id) } }
+                    detail(n.projectID == nil ? "My note" : "Research report", n.url == nil ? n.content : n.annotation)
+                    if let citations = n.citations, !citations.isEmpty {
+                        Text("Sources cited").font(.headline)
+                        ForEach(Array(citations.enumerated()), id: \.offset) { i, citation in
+                            if let url = CaptureItem.webURL(citation.url.absoluteString) {
+                                Link("[\(i + 1)]  " + citation.title, destination: url)
+                            }
+                        }
+                    }
+                    if (n.captureStage == .extracted || n.captureStage == nil), !n.content.isEmpty, brief?.model == nil, UserDefaults.standard.bool(forKey: "useGemini") {
+                        Button("Generate research brief") { run { try await state.generateBrief(for: n) } }
                     }
                     if let issue = state.analysisIssue, issue.hasPrefix(n.title + ":") { Text(issue).font(.caption).foregroundStyle(.secondary) }
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -89,6 +99,13 @@ struct NoteDetailView: View {
                 ToolbarItemGroup(placement: .primaryAction) {
                     Button("Edit") { editing = n }
                     Menu {
+                        Button("Add tag") { newTag = ""; addingTag = true }
+                        let projects = state.notes.filter { $0.project != nil && $0.archived != true }
+                        if !projects.isEmpty {
+                            Menu("Add to project") {
+                                ForEach(projects) { project in Button(project.title) { addTags(project.tags, to: n) } }
+                            }
+                        }
                         if let url = n.url { ShareLink(item: url) }
                         Button(n.archived == true ? "Restore to library" : "Move to archive") {
                             run {
@@ -103,6 +120,11 @@ struct NoteDetailView: View {
                     } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("Source options")
                 }
             }
+            .alert("Add tag", isPresented: $addingTag) {
+                TextField("Tag", text: $newTag)
+                Button("Add") { addTags(newTag.components(separatedBy: ","), to: n) }
+                Button("Cancel", role: .cancel) {}
+            }
             .sheet(item: $editing) { EditSourceView(note: $0) }
             .sheet(item: $related) { NoteDetailView(note: $0) }
         }.disabled(working)
@@ -114,6 +136,17 @@ struct NoteDetailView: View {
     @ViewBuilder private func detail(_ name: String, _ value: String?) -> some View {
         if let text = value?.nonEmpty {
             VStack(alignment: .leading, spacing: 6) { Text(name).font(.headline); Text(text).textSelection(.enabled) }
+        }
+    }
+
+    private func addTags(_ tags: [String], to source: Note) {
+        run {
+            var updated = source
+            updated.manualTags = KnowledgeIndex.tags((source.manualTags ?? []) + tags)
+            updated.tags = KnowledgeIndex.tags(source.tags + tags)
+            try await NoteRepository.shared.save(updated)
+            await state.reload()
+            await state.autoSync(force: true)
         }
     }
 
@@ -147,6 +180,7 @@ private struct EditSourceView: View {
                         Task {
                             do {
                                 note.captureStage = note.needsExtraction ? .queuedEdited : .curated
+                                note.manualTags = KnowledgeIndex.tags(note.tags)
                                 try await NoteRepository.shared.save(note)
                                 await state.reload()
                                 Task { await state.autoSync(force: true) }

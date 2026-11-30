@@ -4,13 +4,14 @@ struct ContentView: View {
     @EnvironmentObject private var state: AppState
 
     enum Section: String, CaseIterable, Identifiable {
-        case library = "Library", topics = "Topic graph", research = "Research", releases = "Releases", settings = "Settings"
+        case library = "Library", topics = "Topic graph", research = "Research", projects = "Projects", releases = "Releases", settings = "Settings"
         var id: Self { self }
         var icon: String {
             switch self {
             case .library: return "books.vertical"
             case .topics: return "point.3.connected.trianglepath.dotted"
             case .research: return "text.bubble"
+            case .projects: return "folder"
             case .releases: return "newspaper"
             case .settings: return "gearshape"
             }
@@ -28,7 +29,7 @@ struct ContentView: View {
             .frame(minWidth: 640, minHeight: 420)
             #else
             TabView(selection: $state.section) {
-                ForEach(Section.allCases) { item in
+                ForEach(Section.allCases.filter { $0 != .releases }) { item in
                     destination(item).tabItem { Label(item.rawValue, systemImage: item.icon) }.tag(item)
                 }
             }
@@ -43,6 +44,7 @@ struct ContentView: View {
         case .library: HomeView()
         case .topics: TopicGraphView()
         case .research: ResearchView()
+        case .projects: ProjectsView()
         case .releases: ReleaseView().environmentObject(ReleaseService.shared)
         case .settings: LibrarySettingsView()
         }

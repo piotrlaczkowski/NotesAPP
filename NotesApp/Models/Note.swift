@@ -23,6 +23,12 @@ struct Note: Identifiable, Codable, Equatable {
     var archived: Bool?
     var remote: RemoteRevision?
     var wikiBrief: WikiBrief?
+    var manualTags: [String]?
+    var project: ResearchProject?
+    var projectID: UUID?
+    var citations: [ResearchCitation]?
+    var researchSlot: String?
+    var researchRequest: String?
 
     init(
         id: UUID = UUID(),
@@ -63,7 +69,7 @@ struct Note: Identifiable, Codable, Equatable {
     enum CodingKeys: String, CodingKey {
         case id, title, summary, content, url, tags, category
         case whatIsIt, whyAdvantageous, keyInsights, potentialApplications, impactStatement
-        case dateCreated, dateModified, syncStatus, annotation, captureStage, archived, remote, wikiBrief
+        case dateCreated, dateModified, syncStatus, annotation, captureStage, archived, remote, wikiBrief, manualTags, project, projectID, citations, researchSlot, researchRequest
     }
 
     init(from decoder: Decoder) throws {
@@ -89,6 +95,12 @@ struct Note: Identifiable, Codable, Equatable {
         archived = try container.decodeIfPresent(Bool.self, forKey: .archived)
         remote = try container.decodeIfPresent(RemoteRevision.self, forKey: .remote)
         wikiBrief = try container.decodeIfPresent(WikiBrief.self, forKey: .wikiBrief)
+        manualTags = try container.decodeIfPresent([String].self, forKey: .manualTags)
+        project = try container.decodeIfPresent(ResearchProject.self, forKey: .project)
+        projectID = try container.decodeIfPresent(UUID.self, forKey: .projectID)
+        citations = try container.decodeIfPresent([ResearchCitation].self, forKey: .citations)
+        researchSlot = try container.decodeIfPresent(String.self, forKey: .researchSlot)
+        researchRequest = try container.decodeIfPresent(String.self, forKey: .researchRequest)
     }
 }
 
@@ -176,4 +188,22 @@ struct WikiBrief: Codable, Equatable {
 
 extension Note {
     var needsExtraction: Bool { captureStage == .queued || captureStage == .queuedEdited }
+}
+
+struct ResearchProject: Codable, Equatable {
+    var question: String
+    var cadence: ResearchCadence
+    var discover: Bool
+    var requestID: UUID?
+    var searchQuery: String? = nil
+}
+
+enum ResearchCadence: String, Codable, CaseIterable {
+    case manual, daily, weekly, monthly
+    var label: String { self == .manual ? "On demand" : rawValue.capitalized }
+}
+
+struct ResearchCitation: Codable, Equatable {
+    let title: String
+    let url: URL
 }

@@ -27,13 +27,27 @@ enum KnowledgeIndex {
                 tags.insert(topic)
             }
         }
+        tags.formUnion((note.manualTags ?? []).map(normalize).filter { !$0.isEmpty })
         if tags.isEmpty { tags.insert(normalize(note.category?.nonEmpty ?? "Unclassified")) }
         return tags.sorted()
     }
 
+    static func tags(_ input: [String]) -> [String] {
+        var seen = Set<String>()
+        return input.map { $0.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "#")) }
+            .filter { !$0.isEmpty && seen.insert(normalize($0)).inserted }
+    }
+
+    static func projectSources(_ project: Note, in notes: [Note]) -> [Note] {
+        let keys = Set(project.tags.map(normalize))
+        return notes.filter {
+            $0.archived != true && $0.project == nil && ($0.projectID == project.id || !keys.isDisjoint(with: topics($0) + $0.tags.map(normalize)))
+        }
+    }
+
     static func groups(_ notes: [Note]) -> [String: [Note]] {
         var groups = [String: [Note]]()
-        for note in notes where note.archived != true {
+        for note in notes where note.archived != true && note.project == nil {
             for topic in topics(note) { groups[topic, default: []].append(note) }
         }
         return groups
@@ -41,7 +55,7 @@ enum KnowledgeIndex {
 
     static func related(to note: Note, in notes: [Note]) -> [(Note, [String])] {
         let own = Set(topics(note))
-        return notes.filter { $0.id != note.id && $0.archived != true }.compactMap { other in
+        return notes.filter { $0.id != note.id && $0.archived != true && $0.project == nil }.compactMap { other in
             let shared = own.intersection(topics(other)).sorted()
             return shared.isEmpty ? nil : (other, shared)
         }.sorted { $0.1.count == $1.1.count ? $0.0.dateCreated > $1.0.dateCreated : $0.1.count > $1.1.count }

@@ -5,8 +5,10 @@ struct CaptureItem: Codable {
     let date: Date
     let url: URL?
     let text: String
+    let tags: [String]?
 
-    init(id: UUID = UUID(), date: Date = Date(), url: URL?, text: String = "") {
+    init(id: UUID = UUID(), date: Date = Date(), url: URL?, text: String = "", tags: [String] = []) {
+        self.tags = tags.isEmpty ? nil : tags
         self.id = id
         self.date = date
         self.url = url

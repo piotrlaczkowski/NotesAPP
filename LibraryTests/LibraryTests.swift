@@ -104,6 +104,30 @@ final class LibraryTests: XCTestCase {
         XCTAssertTrue(KnowledgeIndex.search([a, b], query: "zyxwv").isEmpty)
     }
 
+    func testProjectAndManualTagsSurviveCaptureAndSync() async throws {
+        let store = NoteRepository(directory: directory)
+        let url = URL(string: "https://example.org/hive")!
+        let id = try await store.capture(.init(url: url, tags: ["hive", "Hive"]))
+        _ = try await store.capture(.init(url: url, tags: ["Orchestration"]))
+        let found = await store.fetch(id: id)
+        let source = try XCTUnwrap(found)
+        XCTAssertEqual(source.manualTags, ["hive", "Orchestration"])
+        var project = Note(title: "Hive", summary: "Find coordination studies", content: "", tags: ["HIVE"], category: "Research Project")
+        project.project = ResearchProject(question: project.summary, cadence: .weekly, discover: true, requestID: UUID(), searchQuery: "agent coordination")
+        let revision = RemoteRevision(repository: "lab/research@main", path: "notes/project.md", sha: "1")
+        let decoded = try NoteMarkdown.decode(NoteMarkdown.encode(project), revision: revision)
+        XCTAssertEqual(decoded.project, project.project)
+        XCTAssertEqual(KnowledgeIndex.projectSources(decoded, in: [source, decoded]).map(\.id), [id])
+        var report = Note(title: "Hive report", summary: "", content: "Findings [1]", category: "Research Brief")
+        report.projectID = project.id
+        report.citations = [.init(title: "Evidence", url: url)]
+        report.researchSlot = "weekly-2026-11-23"
+        let restored = try NoteMarkdown.decode(NoteMarkdown.encode(report), revision: revision)
+        XCTAssertEqual(restored.citations, report.citations)
+        XCTAssertEqual(restored.researchSlot, report.researchSlot)
+        XCTAssertEqual(KnowledgeIndex.projectSources(project, in: [restored]).count, 1)
+    }
+
     func testSyncFailureRestartAndRestoreThroughGitHubTransport() async throws {
         let data = GitHubFixture()
         FixtureProtocol.handle = { request in try data.reply(to: request) }

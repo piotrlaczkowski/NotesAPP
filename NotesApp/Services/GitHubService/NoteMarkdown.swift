@@ -4,7 +4,7 @@ import CryptoKit
 enum NoteMarkdown {
     static func encode(_ note: Note) throws -> String {
         let encoder = JSONEncoder()
-        encoder.outputFormatting = [.withoutEscapingSlashes]
+        encoder.outputFormatting = [.withoutEscapingSlashes, .sortedKeys]
         func field<T: Encodable>(_ name: String, _ value: T) throws -> String {
             "\(name): " + String(decoding: try encoder.encode(value), as: UTF8.self)
         }
@@ -17,7 +17,9 @@ enum NoteMarkdown {
             field("summary", note.summary), field("whatIsIt", note.whatIsIt), field("whyAdvantageous", note.whyAdvantageous),
             field("keyInsights", note.keyInsights), field("potentialApplications", note.potentialApplications),
             field("impactStatement", note.impactStatement), field("annotation", note.annotation),
-            field("captureStage", note.captureStage), field("archived", note.archived ?? false)
+            field("captureStage", note.captureStage), field("archived", note.archived ?? false),
+            field("manualTags", note.manualTags), field("project", note.project), field("projectID", note.projectID),
+            field("citations", note.citations), field("researchSlot", note.researchSlot), field("researchRequest", note.researchRequest)
         ]
         let sections = [("Summary", note.summary), ("Main contribution", note.whatIsIt ?? ""), ("Why keep it", note.whyAdvantageous ?? ""), ("Takeaways", note.keyInsights.map { "- " + $0 }.joined(separator: "\n")), ("Applications", note.potentialApplications), ("Impact", note.impactStatement), ("My note", note.annotation ?? "")]
         let brief = sections.filter { !$0.1.isEmpty }.map { "## \($0.0)\n\n\($0.1)" }.joined(separator: "\n\n")
@@ -67,6 +69,12 @@ enum NoteMarkdown {
                         whatIsIt: string("whatIsIt"), whyAdvantageous: string("whyAdvantageous"), keyInsights: value("keyInsights", [String].self) ?? [],
                         potentialApplications: string("potentialApplications") ?? "", impactStatement: string("impactStatement") ?? "",
                         dateCreated: created, dateModified: string("modified").flatMap(iso.date) ?? created, syncStatus: .synced)
+        note.manualTags = value("manualTags", [String].self)
+        note.project = value("project", ResearchProject.self)
+        note.projectID = value("projectID", UUID.self)
+        note.citations = value("citations", [ResearchCitation].self)
+        note.researchSlot = string("researchSlot")
+        note.researchRequest = string("researchRequest")
         note.annotation = string("annotation")
         note.captureStage = string("captureStage").flatMap(CaptureStage.init(rawValue:))
         note.archived = value("archived", Bool.self)

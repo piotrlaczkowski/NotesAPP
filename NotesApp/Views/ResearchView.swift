@@ -57,7 +57,14 @@ struct ResearchView: View {
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
-            .toolbar { ToolbarItem(placement: .primaryAction) { NavigationLink { ChatView() } label: { Label("Chat", systemImage: "bubble.left.and.bubble.right") } } }
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        NavigationLink("Chat") { ChatView() }
+                        NavigationLink("Releases") { ReleaseView().environmentObject(ReleaseService.shared) }
+                    } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("Research tools")
+                }
+            }
             .sheet(item: $selected) { NoteDetailView(note: $0) }
         }
     }
@@ -75,7 +82,7 @@ struct ResearchView: View {
         defer { busy = false }
         asked = question
         answer = ""; sources = []; issue = nil; saved = false
-        let hits = await SearchService.shared.search(notes: state.notes.filter { $0.archived != true }, query: asked)
+        let hits = await SearchService.shared.search(notes: state.notes.filter { $0.archived != true && $0.project == nil }, query: asked)
         sources = hits.prefix(6).map(\.note)
         guard !sources.isEmpty else { return }
         let d = UserDefaults.standard

@@ -33,8 +33,7 @@ actor ModelDownloader {
     private var discoveryInProgress: Set<String> = []
     
     private init() {
-        let paths = fileManager.urls(for: .documentDirectory, in: .userDomainMask)
-        modelsDirectory = paths[0].appendingPathComponent("Models", isDirectory: true)
+        modelsDirectory = LibraryLocation.directory("Models")
         try? fileManager.createDirectory(at: modelsDirectory, withIntermediateDirectories: true)
         
         // Configure URLSession to properly handle redirects and timeouts

@@ -51,7 +51,7 @@ struct NotesApp: App {
         .defaultSize(width: 1060, height: 730)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("Capture a source") { state.showingCapture = true }.keyboardShortcut("n")
+                Button("Capture a source") { state.openCapture() }.keyboardShortcut("n")
             }
             CommandMenu("Library") {
                 Button("Find in library") { state.section = .library; state.searching = true }.keyboardShortcut("f")
