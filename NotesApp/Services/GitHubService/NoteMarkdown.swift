@@ -25,7 +25,10 @@ enum NoteMarkdown {
         let sections = [("Summary", note.summary), ("Main contribution", note.whatIsIt ?? ""), ("Why keep it", note.whyAdvantageous ?? ""), ("Takeaways", note.keyInsights.map { "- " + $0 }.joined(separator: "\n")), ("Applications", note.potentialApplications), ("Impact", note.impactStatement), ("My note", note.annotation ?? "")]
         let evidence = [("Evidence", note.assessment?.evidence ?? []), ("Limitations", note.assessment?.limitations ?? [])]
             .map { ($0.0, $0.1.map { "- " + $0 }.joined(separator: "\n")) }
-        let brief = (sections + evidence).filter { !$0.1.isEmpty }.map { "## \($0.0)\n\n\($0.1)" }.joined(separator: "\n\n")
+        let guide = note.assessment?.guide
+        let actions = [("Problem", guide?.problem ?? ""), ("Approach", guide?.method ?? ""), ("Added value", guide?.addedValue ?? ""),
+                       ("Try next", (guide?.nextSteps ?? []).joined(separator: "\n")), ("Open questions", (guide?.openQuestions ?? []).joined(separator: "\n"))]
+        let brief = (sections + evidence + actions).filter { !$0.1.isEmpty }.map { "## \($0.0)\n\n\($0.1)" }.joined(separator: "\n\n")
         let link = note.url.map { "<\($0.absoluteString)>\n\n" } ?? ""
         let header = "---\n" + fields.joined(separator: "\n") + "\n---\n\n# " + note.title
         return [header, "\n\n", link, brief, "\n\n## Content\n\n<!-- notesapp:source -->\n", note.content].joined()

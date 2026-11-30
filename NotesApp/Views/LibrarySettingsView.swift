@@ -13,8 +13,12 @@ struct LibrarySettingsView: View {
     @State private var model = UserDefaults.standard.string(forKey: "geminiModelName") ?? "gemini-flash-latest"
     @AppStorage("useGemini") private var useGemini = false
     @AppStorage("autoSyncEnabled") private var automatic = true
+    @AppStorage("showVisualNotebooks") private var notebooks = true
+    @AppStorage("notebooksForAllSources") private var allNotebooks = false
     @State private var message = ""
     @State private var importing = false
+    @State private var preparing = false
+    @State private var notebookStatus = ""
 
     var body: some View {
         NavigationStack {
@@ -67,6 +71,23 @@ struct LibrarySettingsView: View {
                     if let url = wikiURL { Link("Open repository wiki", destination: url) }
                     Text("Repository enrichment uses the GEMINI_API_KEY Actions secret.").font(.caption).foregroundStyle(.secondary)
                 }
+                Section("Visual notebooks") {
+                    Toggle("Show visual notebooks", isOn: $notebooks)
+                    if notebooks {
+                        Picker("Show for", selection: $allNotebooks) { Text("Research papers").tag(false); Text("All sources").tag(true) }
+                        Button(preparing ? "Preparing notebooks…" : "Prepare offline notebooks") { prepareNotebooks() }.disabled(preparing)
+                        #if os(macOS)
+                        Button("Show saved notebook images") {
+                            do {
+                                try FileManager.default.createDirectory(at: NotebookPaper.directory, withIntermediateDirectories: true)
+                                NSWorkspace.shared.open(NotebookPaper.directory)
+                            } catch { notebookStatus = error.localizedDescription }
+                        }
+                        #endif
+                        if !notebookStatus.isEmpty { Text(notebookStatus).font(.caption).foregroundStyle(.secondary) }
+                        Text("Open a paper’s illustrated brief from its card or reader. The share button exports a PNG from the saved evidence.").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 Section("Library recovery") {
                     Button("Import a notes.json backup") { importing = true }
                     Text("Add missing notes from an earlier installation or backup.").font(.caption).foregroundStyle(.secondary)
@@ -92,6 +113,22 @@ struct LibrarySettingsView: View {
             #if os(iOS)
             .textInputAutocapitalization(.never).autocorrectionDisabled()
             #endif
+        }
+    }
+
+    private func prepareNotebooks() {
+        let sources = state.notes.filter { $0.archived != true && SourceNotebook.enabled(for: $0, show: notebooks, allSources: allNotebooks) }
+        preparing = true
+        Task { @MainActor in
+            defer { preparing = false }
+            do {
+                for (i, source) in sources.enumerated() {
+                    notebookStatus = "Preparing \(i + 1) of \(sources.count)…"
+                    try autoreleasepool { _ = try NotebookPaper.export(source) }
+                    await Task.yield()
+                }
+                notebookStatus = "\(sources.count) notebooks available offline."
+            } catch { notebookStatus = error.localizedDescription }
         }
     }
 

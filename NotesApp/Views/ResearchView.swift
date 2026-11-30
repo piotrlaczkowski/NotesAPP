@@ -29,9 +29,16 @@ struct ResearchView: View {
                         Text(answer).textSelection(.enabled)
                         Button(saved ? "Saved to library" : "Save answer as a note") {
                             Task {
-                                let citations = sources.enumerated().map { "[\($0.offset + 1)] \($0.element.title) · \($0.element.url?.absoluteString ?? $0.element.id.uuidString)" }
+                                let citations = sources.map { note in
+                                    ResearchCitation(title: note.title, url: note.url ?? note.repositoryURL ?? URL(string: "notesapp://source/" + note.id.uuidString)!, sourceID: note.id)
+                                }
                                 do {
-                                    try await state.capture(.init(url: nil, text: ([asked, answer] + citations).joined(separator: "\n\n")))
+                                    var finding = Note(title: asked, summary: SourceNotebook.shorten(answer, to: 320), content: answer, category: "Research Brief")
+                                    finding.citations = citations
+                                    finding.captureStage = .curated
+                                    try await NoteRepository.shared.save(finding)
+                                    await state.reload()
+                                    Task { await state.autoSync(force: true) }
                                     saved = true
                                 } catch { issue = error.localizedDescription }
                             }

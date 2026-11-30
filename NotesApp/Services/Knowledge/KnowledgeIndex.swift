@@ -90,7 +90,11 @@ enum KnowledgeIndex {
             let evidence = (note.assessment?.evidence ?? []) + (note.assessment?.limitations ?? [])
             let wiki = note.wikiBrief
             let wikiText = [wiki?.summary ?? "", wiki?.whyKeep ?? "", wiki?.contribution ?? ""] + (wiki?.insights ?? [])
-            let brief = normalize((descriptions + note.keyInsights + evidence + wikiText).joined(separator: " "))
+            let guide = note.assessment?.guide ?? wiki?.guide
+            let actions = [guide?.problem, guide?.method, guide?.addedValue].compactMap { $0 } + (guide?.nextSteps ?? []) + (guide?.openQuestions ?? [])
+            let saved = descriptions + note.keyInsights + evidence + actions
+            let wikiEvidence = (wiki?.evidence ?? []) + (wiki?.limitations ?? [])
+            let brief = normalize((saved + wikiText + wikiEvidence).joined(separator: " "))
             var body: String?
             var score = 0
             for term in terms {

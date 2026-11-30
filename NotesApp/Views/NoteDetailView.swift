@@ -8,6 +8,9 @@ struct NoteDetailView: View {
     @State private var related: Note?
     @State private var issue: String?
     @State private var working = false
+    @AppStorage("showVisualNotebooks") private var notebooks = true
+    @AppStorage("notebooksForAllSources") private var allNotebooks = false
+    @State private var notebook = false
     @State private var reviewing = false
     @State private var addingTag = false
     @State private var newTag = ""
@@ -40,6 +43,9 @@ struct NoteDetailView: View {
                     }
                     Button { reviewing = true } label: { Label("Re-evaluate with AI", systemImage: "sparkles") }
                         .buttonStyle(.borderedProminent).tint(n.sourceTint).disabled(n.syncStatus == .conflict)
+                    if SourceNotebook.enabled(for: n, show: notebooks, allSources: allNotebooks) {
+                        Button { notebook = true } label: { Label("Open visual notebook", systemImage: "book.pages") }.buttonStyle(.bordered)
+                    }
                     if let assessment = n.assessment {
                         Text("Reviewed \(assessment.date.formatted(date: .abbreviated, time: .omitted)) · \(assessment.model)")
                             .font(.caption).foregroundStyle(.secondary)
@@ -55,16 +61,24 @@ struct NoteDetailView: View {
                             ForEach(Array(insights.enumerated()), id: \.offset) { _, text in Text("•  " + text).textSelection(.enabled) }
                         }
                     }
-                    detail("Evidence", n.assessment?.evidence.map { "•  " + $0 }.joined(separator: "\n"))
-                    detail("Limitations", n.assessment?.limitations.map { "•  " + $0 }.joined(separator: "\n"))
+                    let guide = n.assessment?.guide ?? brief?.guide
+                    detail("Problem", guide?.problem)
+                    detail("Approach", guide?.method)
+                    detail("Added value", guide?.addedValue)
+                    detail("Try next", guide?.nextSteps?.map { "•  " + $0 }.joined(separator: "\n"))
+                    detail("Open questions", guide?.openQuestions?.map { "•  " + $0 }.joined(separator: "\n"))
+                    detail("Evidence", (n.assessment?.evidence ?? brief?.evidence)?.map { "•  " + $0 }.joined(separator: "\n"))
+                    detail("Limitations", (n.assessment?.limitations ?? brief?.limitations)?.map { "•  " + $0 }.joined(separator: "\n"))
                     detail("Applications", n.potentialApplications.nonEmpty)
                     detail("Impact", n.impactStatement.nonEmpty)
-                    detail(n.projectID == nil ? "My note" : "Research report", n.url == nil ? n.content : n.annotation)
+                    detail(n.category == "Research Brief" ? "Research report" : "My note", n.url == nil ? n.content : n.annotation)
                     if n.url == nil { detail("My annotation", n.annotation) }
                     if let citations = n.citations, !citations.isEmpty {
                         Text("Sources cited").font(.headline)
                         ForEach(Array(citations.enumerated()), id: \.offset) { i, citation in
-                            if let url = CaptureItem.webURL(citation.url.absoluteString) {
+                            if let id = citation.sourceID, let cited = state.notes.first(where: { $0.id == id }) {
+                                Button("[\(i + 1)]  " + citation.title) { related = cited }.buttonStyle(.borderless)
+                            } else if let url = CaptureItem.webURL(citation.url.absoluteString) {
                                 Link("[\(i + 1)]  " + citation.title, destination: url)
                             }
                         }
@@ -74,6 +88,7 @@ struct NoteDetailView: View {
                         HStack {
                             ForEach(KnowledgeIndex.topics(n), id: \.self) { tag in
                                 Button {
+                                    state.graphSource = nil
                                     state.graphTopic = tag
                                     state.section = .topics
                                     dismiss()
@@ -81,6 +96,12 @@ struct NoteDetailView: View {
                             }
                         }
                     }
+                    Button {
+                        state.graphTopic = ""
+                        state.graphSource = n.id
+                        state.section = .topics
+                        dismiss()
+                    } label: { Label("Explore connections", systemImage: "point.3.connected.trianglepath.dotted") }
                     if !connections.isEmpty {
                         Divider()
                         Text("Related sources").font(.headline)
@@ -135,6 +156,7 @@ struct NoteDetailView: View {
                 Button("Add") { addTags(newTag.components(separatedBy: ","), to: n) }
                 Button("Cancel", role: .cancel) {}
             }
+            .sheet(isPresented: $notebook) { VisualNotebookView(source: n) }
             .sheet(isPresented: $reviewing) { BriefReviewView(source: n) }
             .sheet(item: $editing) { EditSourceView(note: $0) }
             .sheet(item: $related) { NoteDetailView(note: $0) }

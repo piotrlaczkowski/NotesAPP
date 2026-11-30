@@ -127,6 +127,7 @@ struct NoteAnalysis: Codable {
     let impactStatement: String     // Why this matters
     let evidence: [String]
     let limitations: [String]
+    let guide: ResearchGuide?
 
     // Custom init with default values for backwards compatibility
     init(
@@ -140,7 +141,8 @@ struct NoteAnalysis: Codable {
         potentialApplications: String = "",
         impactStatement: String = "",
         evidence: [String] = [],
-        limitations: [String] = []
+        limitations: [String] = [],
+        guide: ResearchGuide? = nil
     ) {
         self.title = title
         self.summary = summary
@@ -153,12 +155,13 @@ struct NoteAnalysis: Codable {
         self.impactStatement = impactStatement
         self.evidence = evidence
         self.limitations = limitations
+        self.guide = guide
     }
 
     // Custom Codable for backward compat (these fields may be nil/missing in older data)
     enum CodingKeys: String, CodingKey {
         case title, summary, tags, category
-        case whatIsIt, whyAdvantageous, keyInsights, potentialApplications, impactStatement, evidence, limitations
+        case whatIsIt, whyAdvantageous, keyInsights, potentialApplications, impactStatement, evidence, limitations, guide
     }
 
     init(from decoder: Decoder) throws {
@@ -174,6 +177,7 @@ struct NoteAnalysis: Codable {
         impactStatement = try container.decodeIfPresent(String.self, forKey: .impactStatement) ?? ""
         evidence = try container.decodeIfPresent([String].self, forKey: .evidence) ?? []
         limitations = try container.decodeIfPresent([String].self, forKey: .limitations) ?? []
+        guide = try container.decodeIfPresent(ResearchGuide.self, forKey: .guide)
     }
 }
 
@@ -196,10 +200,20 @@ struct WikiBrief: Codable, Equatable {
     let whyKeep: String
     let insights: [String]
     let topics: [String]
+    var evidence: [String]? = nil
+    var limitations: [String]? = nil
+    var guide: ResearchGuide? = nil
 }
 
 extension Note {
     var needsExtraction: Bool { captureStage == .queued || captureStage == .queuedEdited }
+    var repositoryURL: URL? {
+        guard let remote else { return nil }
+        let parts = remote.repository.split(separator: "@", maxSplits: 1)
+        guard parts.count == 2, let base = URL(string: "https://github.com") else { return nil }
+        return base.appendingPathComponent(String(parts[0])).appendingPathComponent("blob")
+            .appendingPathComponent(String(parts[1])).appendingPathComponent(remote.path)
+    }
     var displayedWikiBrief: WikiBrief? { captureStage == .curated || assessment != nil ? nil : wikiBrief }
 
     func evaluated(with analysis: NoteAnalysis, text: String, model: String, at date: Date = Date()) -> Note {
@@ -216,7 +230,7 @@ extension Note {
         result.keyInsights = analysis.keyInsights
         result.potentialApplications = analysis.potentialApplications
         result.impactStatement = analysis.impactStatement
-        result.assessment = SourceAssessment(model: model, date: date, evidence: analysis.evidence, limitations: analysis.limitations)
+        result.assessment = SourceAssessment(model: model, date: date, evidence: analysis.evidence, limitations: analysis.limitations, guide: analysis.guide)
         result.wikiBrief = nil
         result.captureStage = .enriched
         return result
@@ -228,6 +242,15 @@ struct SourceAssessment: Codable, Equatable {
     let date: Date
     let evidence: [String]
     let limitations: [String]
+    var guide: ResearchGuide? = nil
+}
+
+struct ResearchGuide: Codable, Equatable {
+    var problem: String?
+    var method: String?
+    var addedValue: String?
+    var nextSteps: [String]?
+    var openQuestions: [String]?
 }
 
 struct ResearchProject: Codable, Equatable {
@@ -246,4 +269,5 @@ enum ResearchCadence: String, Codable, CaseIterable {
 struct ResearchCitation: Codable, Equatable {
     let title: String
     let url: URL
+    var sourceID: UUID? = nil
 }

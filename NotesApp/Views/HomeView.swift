@@ -4,6 +4,9 @@ struct HomeView: View {
     @EnvironmentObject private var state: AppState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("libraryShowsCards") private var cards = true
+    @AppStorage("showVisualNotebooks") private var notebooks = true
+    @AppStorage("notebooksForAllSources") private var allNotebooks = false
+    @State private var notebook: Note?
     @State private var pinnedOnly = false
     @State private var pinIssue: String?
     @State private var query = ""
@@ -62,7 +65,7 @@ struct HomeView: View {
                     if cards {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 265, maximum: 560), spacing: 14, alignment: .top)], spacing: 14) {
                             ForEach(results) { note in
-                                NotesCardView(note: note, onTap: { selected = note }, onPin: { togglePin(note) })
+                                NotesCardView(note: note, onTap: { selected = note }, onPin: { togglePin(note) }, onNotebook: SourceNotebook.enabled(for: note, show: notebooks, allSources: allNotebooks) ? { notebook = note } : nil)
                                     .contextMenu { actions(note) }
                             }
                         }.padding(.top, 5)
@@ -103,6 +106,7 @@ struct HomeView: View {
             .navigationTitle("Library")
             #endif
             .sheet(item: $selected) { NoteDetailView(note: $0) }
+            .sheet(item: $notebook) { VisualNotebookView(source: $0) }
             .task(id: SearchInput(query: query, kind: kind, tag: state.tagFilter, archived: archived, pinned: pinnedOnly, notes: state.notes)) {
                 let sources = collection.filter { note in
                     (!pinnedOnly || note.isPinned == true) &&

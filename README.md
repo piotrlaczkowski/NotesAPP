@@ -12,6 +12,14 @@ A personal research library for macOS and iPhone. Share a paper, post, repositor
 - Open any source and choose **Re-evaluate with AI** to refresh the original and compare **Suggested** with **Current**. For an arXiv abstract the app tries the full PDF. If a link is unavailable, the review can use the saved text. **Apply brief** saves the new extraction, contribution, evidence, limitations and tags. Your annotation and personal tags carry forward. The GitHub wiki publishes the reviewed findings along with their source.
 - On Mac, **⌘N** captures a source, **⌘F** searches, **⌘2** opens the topic graph and **⌘3** opens research. Archived sources can be restored from **Library → Library options → Show archive**.
 
+## Visual notebooks and the knowledge graph
+
+Open **Visual notebook** on a paper card or in its reader. The page draws a concept map and lays out the problem, approach, reported findings, evidence and next steps when the source provides them. Older papers use sentences from their saved abstract. **Re-evaluate with AI** can add a more detailed guide with comparisons, practical experiments and open questions. Compare the suggestion before saving.
+
+**Settings → Visual notebooks** controls visibility and whether notebooks cover papers or every source. **Prepare offline notebooks** renders the collection locally without an API call. **Share PNG** exports an individual image. On Mac, **Show saved notebook images** opens the persistent folder in Application Support.
+
+Open **Topic graph** or **Explore connections** in a source. The map shows every recorded relationship in the current selection. The explorer distinguishes saved citations, explicit links and identifiers, shared topics, and similar wording. Colors group sources by the strength of their connections. Tap a community to filter the map or select a source to see why each neighbor is linked. Drag nodes and the edges respond, pan the background, and pinch or use the zoom controls. **Focus on neighbors** isolates the local network. The source list offers the same navigation with VoiceOver or keyboard. Graph movement respects Reduce Motion.
+
 ## Tags, projects and scheduled research
 
 Add tags such as `hive` when you capture a link, or edit the tags on an existing source. Use the **Tags** filter in Library. In **Projects**, choose **New project** and add the tags it should collect. A custom research question is optional. **Make project** in the topic graph starts a collection from the selected tag. Capturing inside a project fills in its tags. An open project shows pending research requests and checks for new findings when automatic sync is on.

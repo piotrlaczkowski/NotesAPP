@@ -34,7 +34,7 @@ class WikiTests(unittest.TestCase):
 
     def test_gemini_cache_is_revision_scoped_and_errors_retry(self):
         def generate(source, model, key):
-            return {**local_brief(source), "model": model, "contribution": "Measured recall"}
+            return {**local_brief(source), "model": model, "contribution": "Measured recall", "guide": {"problem": "Recall"}}
         mock = Mock(side_effect=generate)
         build(self.root, "fixture", "example-model", analyze=mock)
         build(self.root, "fixture", "example-model", analyze=mock)

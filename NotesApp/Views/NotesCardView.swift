@@ -4,6 +4,7 @@ struct NotesCardView: View {
     let note: Note
     let onTap: () -> Void
     let onPin: () -> Void
+    let onNotebook: (() -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
 
@@ -12,7 +13,8 @@ struct NotesCardView: View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         let category = KnowledgeIndex.normalize(note.category ?? "")
         let topics = Array(KnowledgeIndex.topics(note).filter { $0 != category }.prefix(2))
-        ZStack(alignment: .topTrailing) {
+        VStack(alignment: .leading, spacing: 3) {
+            ZStack(alignment: .topTrailing) {
             Button(action: onTap) {
                 VStack(alignment: .leading, spacing: 10) {
                     Label(note.category ?? "Source", systemImage: note.sourceIcon)
@@ -66,6 +68,27 @@ struct NotesCardView: View {
             .buttonStyle(.plain)
             .accessibilityLabel(note.isPinned == true ? "Unpin " + note.title : "Pin " + note.title)
             .help(note.isPinned == true ? "Unpin source" : "Pin for reading")
+        }
+            if let onNotebook {
+                Button(action: onNotebook) {
+                    HStack(spacing: 7) {
+                        Image(systemName: "book.pages").foregroundStyle(Color(hex: "70476E"))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Visual notebook").font(.caption.weight(.semibold))
+                            let page = SourceNotebook(note)
+                            if let idea = page.steps.first {
+                                Text(idea.title + " · " + idea.text).font(.caption2).lineLimit(1).foregroundStyle(Color(hex: "555968"))
+                            } else if !page.concepts.isEmpty {
+                                Text(page.concepts.prefix(3).joined(separator: " · ")).font(.caption2).lineLimit(1)
+                            }
+                        }
+                        Spacer()
+                        Image(systemName: "arrow.up.right").font(.caption2)
+                    }.padding(.horizontal, 12).padding(.vertical, 7).foregroundStyle(NotebookPaper.ink)
+                        .background(NotebookPaper.paper, in: RoundedRectangle(cornerRadius: 8))
+                        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(Color.brown.opacity(0.22)) }
+                }.buttonStyle(.plain)
+            }
         }
         .shadow(color: color.opacity(hovering ? 0.16 : 0.05), radius: hovering ? 7 : 3, y: hovering ? 3 : 1)
         .offset(y: hovering && !reduceMotion ? -2 : 0)

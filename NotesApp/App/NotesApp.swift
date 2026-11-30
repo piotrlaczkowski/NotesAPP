@@ -20,6 +20,14 @@ struct NotesApp: App {
                     if phase == .active { Task { await state.resume() } }
                 }
                 .onOpenURL { url in
+                    if url.scheme == "notesapp", url.host == "graph" || url.host == "source" {
+                        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                        state.graphTopic = query.first(where: { $0.name == "topic" })?.value.map(KnowledgeIndex.normalize) ?? ""
+                        let raw = query.first(where: { $0.name == "source" })?.value ?? url.lastPathComponent
+                        state.graphSource = UUID(uuidString: raw)
+                        state.section = .topics
+                        return
+                    }
                     #if os(macOS)
                     if url.isFileURL, url.pathExtension == "notesappcapture" {
                         Task {

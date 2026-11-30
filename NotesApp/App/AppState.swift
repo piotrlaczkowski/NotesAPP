@@ -14,6 +14,7 @@ final class AppState: ObservableObject {
     @Published var showingCapture = false
     @Published var section = ContentView.Section.library
     @Published var graphTopic = ""
+    @Published var graphSource: UUID?
     @Published var searching = false
     @Published var tagFilter = ""
     var captureTags: [String] = []
