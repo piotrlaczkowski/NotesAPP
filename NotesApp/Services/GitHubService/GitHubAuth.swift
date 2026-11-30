@@ -47,19 +47,7 @@ class GitHubAuth {
     }
     
     func getAuthHeader() -> String? {
-        switch currentMethod {
-        case .pat:
-            if let token = getPAT() {
-                return "token \(token)"
-            }
-        case .oauth:
-            if let token = getOAuthToken() {
-                return "Bearer \(token)"
-            }
-        case .ssh:
-            // SSH requires different authentication method
-            return nil
-        }
+        if let token = getPAT()?.nonEmpty ?? getOAuthToken()?.nonEmpty { return "Bearer " + token }
         return nil
     }
     

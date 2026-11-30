@@ -4,56 +4,23 @@ actor ReleaseRepository {
     static let shared = ReleaseRepository()
     
     private var releases: [Release] = []
-    private let fileManager = FileManager.default
-    private let documentsURL: URL
-    
+    private let file: URL
+    private var readError: Error?
+
     private init() {
-        let paths = fileManager.urls(for: .documentDirectory, in: .userDomainMask)
-        documentsURL = paths[0].appendingPathComponent("Releases", isDirectory: true)
-        
-        try? fileManager.createDirectory(at: documentsURL, withIntermediateDirectories: true)
-        
-        // Load releases asynchronously
-        Task {
-            await self.loadReleases()
-        }
+        file = LibraryLocation.directory("Releases").appendingPathComponent("releases.json")
+        do { releases = try JSONDecoder().decode([Release].self, from: Data(contentsOf: file)) }
+        catch let error as CocoaError where error.code == .fileReadNoSuchFile { }
+        catch { readError = error }
     }
-    
-    private func loadReleases() async {
-        let releasesURL = documentsURL.appendingPathComponent("releases.json")
-        let loadedReleases = await Task.detached(priority: .utility) {
-            guard FileManager.default.fileExists(atPath: releasesURL.path) else {
-                return [Release]()
-            }
-            
-            guard let data = try? Data(contentsOf: releasesURL),
-                  let decoded = try? JSONDecoder().decode([Release].self, from: data) else {
-                return [Release]()
-            }
-            return decoded
-        }.value
-        
-        releases = loadedReleases
+
+    private func persist(_ next: [Release]) throws {
+        if let readError { throw readError }
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(next).write(to: file, options: .atomic)
+        releases = next
     }
-    
-    private func saveReleases() {
-        let releasesURL = documentsURL.appendingPathComponent("releases.json")
-        let releasesToSave = releases
-        
-        Task.detached(priority: .utility) { [releasesToSave, releasesURL] in
-            guard let data = try? JSONEncoder().encode(releasesToSave) else { return }
-            
-            do {
-                try await Task.detached(priority: .utility) {
-                    try data.write(to: releasesURL, options: .atomic)
-                }.value
-            } catch {
-                // Silently fail - will retry on next save
-                return
-            }
-        }
-    }
-    
+
     func fetchAll() -> [Release] {
         return releases.sorted { $0.date > $1.date }
     }
@@ -62,20 +29,15 @@ actor ReleaseRepository {
         return releases.first { $0.id == id }
     }
     
-    func save(_ release: Release) {
-        if let index = releases.firstIndex(where: { $0.id == release.id }) {
-            releases[index] = release
-        } else {
-            releases.append(release)
-        }
-        saveReleases()
+    func save(_ release: Release) throws {
+        var next = releases
+        if let i = next.firstIndex(where: { $0.id == release.id }) { next[i] = release }
+        else { next.append(release) }
+        try persist(next)
     }
-    
-    func delete(id: UUID) {
-        releases.removeAll { $0.id == id }
-        saveReleases()
-    }
-    
+
+    func delete(id: UUID) throws { try persist(releases.filter { $0.id != id }) }
+
     /// Convert releases to markdown format for GitHub
     func releasesToMarkdown() -> String {
         var markdown = "# Releases\n\nA collection of weekly summaries and interesting findings.\n\n"
@@ -111,8 +73,7 @@ actor ReleaseRepository {
             guard lines.count > 1 else { continue }
             
             // Parse header line (## YYYY-MM-DD - Title)
-            let headerLine = lines[0]
-            guard headerLine.hasPrefix("##") else { continue }
+            guard let headerLine = lines.first(where: { $0.hasPrefix("## ") }) else { continue }
             
             let headerContent = String(headerLine.dropFirst(2)).trimmingCharacters(in: .whitespaces)
             let parts = headerContent.components(separatedBy: " - ")
@@ -150,7 +111,7 @@ actor ReleaseRepository {
             }
             
             let release = Release(
-                date: date,
+                id: NoteMarkdown.stableID(headerLine), date: date,
                 title: title,
                 noteIds: [],
                 linkedInDraft: content.trimmingCharacters(in: .whitespacesAndNewlines),

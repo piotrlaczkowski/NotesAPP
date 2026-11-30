@@ -23,7 +23,7 @@ actor RAGRelevanceDetector {
         ]
         
         // Check for generic greetings/questions (more lenient)
-        if genericPatterns.contains(where: { normalizedQuery.contains($0) && normalizedQuery.count < 60 }) {
+        if genericPatterns.contains(where: { normalizedQuery == $0 }) {
             return (false, [], 0.0)
         }
         
@@ -75,7 +75,7 @@ actor RAGRelevanceDetector {
         
         // Generic greetings don't need RAG
         let genericPatterns = ["hello", "hi", "hey", "how are you", "help", "who are you"]
-        if genericPatterns.contains(where: { normalizedQuery.contains($0) && normalizedQuery.count < 30 }) {
+        if genericPatterns.contains(where: { normalizedQuery == $0 }) {
             return false
         }
         

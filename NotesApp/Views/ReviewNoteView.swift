@@ -12,9 +12,14 @@ struct ReviewNoteView: View {
     @State private var availableCategories: [String] = []
     @State private var editableWhatIsIt: String = ""
     @State private var editableWhyAdvantageous: String = ""
+    @State private var editableKeyInsights: [String] = []
+    @State private var editablePotentialApplications: String = ""
+    @State private var editableImpactStatement: String = ""
+    @State private var newInsightText: String = ""
     @State private var hasInitialized = false
     @State private var userModifiedTags = false
     @State private var isUpdatingTags = false  // Prevent recursive updates
+    @State private var isReanalyzing = false
     
     var body: some View {
         #if os(macOS)
@@ -554,6 +559,35 @@ struct ReviewNoteView: View {
     #if os(iOS)
     private var iosFormContent: some View {
         Form {
+            // Analysis Quality Indicator
+            Section {
+                HStack(spacing: 10) {
+                    analysisQualityIcon
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(analysisQualityTitle)
+                            .font(.subheadline.weight(.semibold))
+                        Text(analysisQualitySubtitle)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    Spacer()
+                    if !isReanalyzing {
+                        Button {
+                            reanalyzeContent()
+                        } label: {
+                            Label("Re-analyze", systemImage: "arrow.clockwise")
+                                .font(.caption.weight(.medium))
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(.blue)
+                    } else {
+                        ProgressView()
+                            .progressViewStyle(.circular)
+                            .scaleEffect(0.8)
+                    }
+                }
+            }
+
             Section("Title") {
                 TextField("Title", text: $note.title)
             }
@@ -585,6 +619,69 @@ struct ReviewNoteView: View {
                     }
             }
             
+            // Key Insights (editable list)
+            Section {
+                ForEach(editableKeyInsights.indices, id: \.self) { index in
+                    HStack {
+                        Image(systemName: "lightbulb.fill")
+                            .font(.caption)
+                            .foregroundColor(.yellow)
+                        TextField("Insight", text: $editableKeyInsights[index])
+                            .font(.subheadline)
+                    }
+                }
+                .onDelete { indexSet in
+                    editableKeyInsights.remove(atOffsets: indexSet)
+                    updateAnalysis()
+                }
+
+                HStack {
+                    Image(systemName: "plus.circle.fill")
+                        .foregroundColor(.blue)
+                    TextField("Add new insight...", text: $newInsightText)
+                        .font(.subheadline)
+                        .onSubmit {
+                            if !newInsightText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                editableKeyInsights.append(newInsightText.trimmingCharacters(in: .whitespacesAndNewlines))
+                                newInsightText = ""
+                                updateAnalysis()
+                            }
+                        }
+                }
+            } header: {
+                Text("Key Insights")
+            } footer: {
+                Text("Main takeaways from this content")
+            }
+
+            // Potential Applications
+            Section {
+                TextEditor(text: $editablePotentialApplications)
+                    .frame(height: 80)
+                    .font(.subheadline)
+                    .onChange(of: editablePotentialApplications) { _, newValue in
+                        updateAnalysis()
+                    }
+            } header: {
+                Label("Potential Applications", systemImage: "hammer.fill")
+            } footer: {
+                Text("How can you apply this knowledge?")
+            }
+
+            // Impact Statement
+            Section {
+                TextEditor(text: $editableImpactStatement)
+                    .frame(height: 60)
+                    .font(.subheadline)
+                    .onChange(of: editableImpactStatement) { _, newValue in
+                        updateAnalysis()
+                    }
+            } header: {
+                Label("Impact Statement", systemImage: "bolt.fill")
+            } footer: {
+                Text("Why does this matter? One powerful sentence.")
+            }
+
             Section("Tags") {
             TagEditorView(tags: Binding(
                 get: { 
@@ -593,35 +690,13 @@ struct ReviewNoteView: View {
                 },
                 set: { newTags in
                     // Prevent recursive updates
-                    guard !isUpdatingTags else {
-                        print("ReviewNoteView (iOS): Skipping tag update - already updating")
-                        return
-                    }
-                    
-                    // Debug logging
-                    print("ReviewNoteView (iOS): Binding setter called")
-                    print("  Current tags: \(note.tags)")
-                    print("  New tags: \(newTags)")
-                    print("  User modified tags flag: \(userModifiedTags)")
-                    
-                    // CRITICAL: Always update tags when binding is set (TagEditorView handles preservation)
-                    // The TagEditorView ensures all existing tags are preserved when adding
+                    guard !isUpdatingTags else { return }
                     let oldTags = note.tags
-                    
-                    // Only update if tags actually changed to avoid unnecessary updates
-                    guard newTags != oldTags else {
-                        print("  Tags unchanged, skipping update")
-                        return
-                    }
-                    
-                    // Update tags atomically with guard to prevent recursive calls
+                    guard newTags != oldTags else { return }
                     isUpdatingTags = true
                     defer { isUpdatingTags = false }
-                    
                     note.tags = newTags
                     userModifiedTags = true
-                    print("  Tags changed, updating analysis...")
-                    // Update analysis with current tags to preserve them
                     updateAnalysis()
                 }
             ))
@@ -645,6 +720,48 @@ struct ReviewNoteView: View {
         }
     }
     
+    // MARK: - Analysis Quality
+
+    private var analysisFilledCount: Int {
+        var count = 0
+        if !note.title.isEmpty && note.title != "Untitled" { count += 1 }
+        if !note.summary.isEmpty { count += 1 }
+        if !editableWhatIsIt.isEmpty { count += 1 }
+        if !editableWhyAdvantageous.isEmpty { count += 1 }
+        if !editableKeyInsights.isEmpty { count += 1 }
+        if !editablePotentialApplications.isEmpty { count += 1 }
+        if !editableImpactStatement.isEmpty { count += 1 }
+        return count
+    }
+
+    private var analysisQualityIcon: some View {
+        Group {
+            if analysisFilledCount >= 6 {
+                Image(systemName: "checkmark.seal.fill")
+                    .foregroundColor(.green)
+                    .font(.title2)
+            } else if analysisFilledCount >= 4 {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundColor(.orange)
+                    .font(.title2)
+            } else {
+                Image(systemName: "xmark.octagon.fill")
+                    .foregroundColor(.red)
+                    .font(.title2)
+            }
+        }
+    }
+
+    private var analysisQualityTitle: String {
+        if analysisFilledCount >= 6 { return "Complete Analysis" }
+        if analysisFilledCount >= 4 { return "Partial Analysis" }
+        return "Incomplete Analysis"
+    }
+
+    private var analysisQualitySubtitle: String {
+        "\(analysisFilledCount)/7 fields populated"
+    }
+
     private var categoryPicker: some View {
         Picker("Category", selection: Binding(
             get: { note.category ?? analysis.category },
@@ -735,8 +852,6 @@ struct ReviewNoteView: View {
         }
         
         // Only set tags from analysis if note has no tags AND user hasn't modified them
-        // CRITICAL: Once userModifiedTags is true, NEVER modify tags from analysis
-        // Also prevent updates if we're currently updating tags to avoid conflicts
         if !isUpdatingTags {
             if note.tags.isEmpty && !userModifiedTags {
                 isUpdatingTags = true
@@ -755,7 +870,6 @@ struct ReviewNoteView: View {
                 }
             }
         }
-        // If userModifiedTags is true, don't touch tags at all - preserve user's tags
         
         if note.category == nil {
             note.category = analysis.category
@@ -768,6 +882,15 @@ struct ReviewNoteView: View {
         if editableWhyAdvantageous.isEmpty {
             editableWhyAdvantageous = analysis.whyAdvantageous ?? ""
         }
+        if editableKeyInsights.isEmpty {
+            editableKeyInsights = analysis.keyInsights
+        }
+        if editablePotentialApplications.isEmpty {
+            editablePotentialApplications = analysis.potentialApplications
+        }
+        if editableImpactStatement.isEmpty {
+            editableImpactStatement = analysis.impactStatement
+        }
         
         // Load categories
         Task {
@@ -779,27 +902,89 @@ struct ReviewNoteView: View {
     
     private func updateAnalysis() {
         // Use note.tags to preserve user modifications
-        // CRITICAL: Always use note.tags (current state) to preserve any user edits
-        // If note.tags is empty but userModifiedTags is true, keep it empty (user cleared them)
-        // Otherwise, use note.tags which contains the current state
-        let tagsToUse = note.tags // Always use current note.tags to preserve user changes
+        let tagsToUse = note.tags
         
         // Update note with editable fields
         note.whatIsIt = editableWhatIsIt.isEmpty ? nil : editableWhatIsIt
         note.whyAdvantageous = editableWhyAdvantageous.isEmpty ? nil : editableWhyAdvantageous
+        note.keyInsights = editableKeyInsights.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        note.potentialApplications = editablePotentialApplications
+        note.impactStatement = editableImpactStatement
         
         let updatedAnalysis = NoteAnalysis(
             title: note.title,
             summary: note.summary,
-            tags: tagsToUse, // Always use current note.tags to preserve user changes
+            tags: tagsToUse,
             category: note.category ?? analysis.category,
             whatIsIt: note.whatIsIt,
-            whyAdvantageous: note.whyAdvantageous
+            whyAdvantageous: note.whyAdvantageous,
+            keyInsights: note.keyInsights,
+            potentialApplications: note.potentialApplications,
+            impactStatement: note.impactStatement
         )
         analysis = updatedAnalysis
         appState.pendingNoteAnalysis = updatedAnalysis
     }
     
+    private func reanalyzeContent() {
+        guard !isReanalyzing else { return }
+        isReanalyzing = true
+
+        #if os(iOS)
+        HapticFeedback.selection()
+        #endif
+
+        Task {
+            do {
+                let newAnalysis = try await LLMManager.shared.analyzeContent(note.content)
+
+                await MainActor.run {
+                    // Update editable fields with fresh analysis
+                    if !newAnalysis.title.isEmpty && newAnalysis.title != "Untitled" {
+                        note.title = newAnalysis.title
+                    }
+                    if !newAnalysis.summary.isEmpty {
+                        note.summary = newAnalysis.summary
+                    }
+                    if let what = newAnalysis.whatIsIt, !what.isEmpty {
+                        editableWhatIsIt = what
+                    }
+                    if let why = newAnalysis.whyAdvantageous, !why.isEmpty {
+                        editableWhyAdvantageous = why
+                    }
+                    if !newAnalysis.keyInsights.isEmpty {
+                        editableKeyInsights = newAnalysis.keyInsights
+                    }
+                    if !newAnalysis.potentialApplications.isEmpty {
+                        editablePotentialApplications = newAnalysis.potentialApplications
+                    }
+                    if !newAnalysis.impactStatement.isEmpty {
+                        editableImpactStatement = newAnalysis.impactStatement
+                    }
+                    if let cat = newAnalysis.category, !cat.isEmpty {
+                        note.category = cat
+                    }
+                    if !newAnalysis.tags.isEmpty && !userModifiedTags {
+                        note.tags = newAnalysis.tags
+                    }
+
+                    analysis = newAnalysis
+                    appState.pendingNoteAnalysis = newAnalysis
+                    isReanalyzing = false
+
+                    #if os(iOS)
+                    HapticFeedback.success()
+                    #endif
+                }
+            } catch {
+                await MainActor.run {
+                    isReanalyzing = false
+                    viewModel.errorMessage = "Re-analysis failed: \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
     private func saveNote() {
         // Ensure analysis is updated with latest note data before saving
         updateAnalysis()
@@ -834,7 +1019,8 @@ class ReviewNoteViewModel: ObservableObject {
         defer { isSaving = false }
         
         // Always save locally first
-        await noteRepository.save(note)
+        do { try await noteRepository.save(note) }
+        catch { errorMessage = error.localizedDescription; return }
         
         // Sync to GitHub in background (non-blocking)
         // Use Task with priority to ensure it completes but doesn't block

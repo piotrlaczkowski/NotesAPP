@@ -31,123 +31,16 @@ struct URLMetadataExtractor {
     // MARK: - Prompt Builder
     
     static func buildExtractionPrompt(url: URL, content: String, metadata: ContentMetadata?) -> String {
-        // Detect content type for better context
+        // Detect content type
         let isArxiv = url.absoluteString.contains("arxiv.org")
-        let isGitHub = url.absoluteString.contains("github.com")
+        let _ = url.absoluteString.contains("github.com") // Suppress warning
         let isPaper = isArxiv || url.absoluteString.contains("paper") || content.lowercased().contains("abstract")
-        
-        var prompt = """
-        You are an expert assistant specialized in reading and extracting information from web content, including research papers, blog posts, documentation pages, and technical articles.
-        
-        You will be given content from a URL. Your job is to:
-        1. Read and understand the text, focusing on the main body
-        2. Use both the page content and URL metadata to understand context
-        3. Produce a concise, high-value analysis that is useful for a technically literate reader
-        
-        URL: \(url.absoluteString)
-        
-        """
-        
-        // Add context-specific guidance
-        if isPaper {
-            prompt += """
-            This appears to be a RESEARCH PAPER. Focus on:
-            - The problem being addressed and why it matters
-            - The proposed approach or method (high-level, not implementation details)
-            - Key findings, results, or contributions
-            - How it differs from or improves upon previous work
-            - Practical implications or applications
-            
-            """
-        } else if isGitHub {
-            prompt += """
-            This appears to be a CODE REPOSITORY. Focus on:
-            - What the library/framework/tool does
-            - Key features and capabilities
-            - What problems it solves or what it enables
-            - Who would use it and for what purposes
-            - How it compares to alternatives (if mentioned)
-            
-            """
-        }
-        
-        prompt += """
-        YOUR TASKS:
-        
-        Using the content and context of the page, extract and generate the following:
-        
-        1. TITLE
-           - Extract the exact, official title of the resource
-           - For papers: The paper title
-           - For repos: The repository name
-           - For articles: The article headline
-        
-        2. SUMMARY (CRITICAL - This is NOT just copying the abstract!)
-           - Write a SYNTHESIZED summary in YOUR OWN WORDS (3-5 sentences)
-           - Explain the MAIN IDEAS at a high level
-           - Focus on: What is being proposed/explained, HOW it works conceptually, and WHY it matters
-           - For research papers: Problem → Method → Key findings → Significance
-           - For tools/libraries: What it does → How it helps → Why use it
-           - DO NOT just copy-paste the abstract or introduction
-           - ANALYZE and SYNTHESIZE the information
-        
-        3. WHAT IS IT?
-           - Explain clearly what this resource is (1-2 sentences)
-           - Specify the TYPE: research paper, blog post, documentation, library, framework, tool, etc.
-           - Identify the DOMAIN/TOPIC: e.g., "large language models", "computer vision", "distributed systems"
-           - Mention KEY CONCEPTS or techniques: e.g., "mixture of experts", "attention mechanism", "RAG"
-           - For papers: State the problem being addressed and the proposed approach
-        
-        4. WHY IS THIS USEFUL? (CRITICAL - Be SPECIFIC and CONCRETE!)
-           - Explain the PRACTICAL VALUE in 2-4 points
-           - WHO BENEFITS: Which profiles (ML researchers, data scientists, engineers, specific domain practitioners)?
-           - USE CASES: What can someone DO with these ideas/techniques/results?
-           - CONCRETE SCENARIOS: Give 2-3 realistic examples where this would be directly useful
-           - SPECIFIC ADVANTAGES: What makes this better/different/novel?
-           - Include any mentioned metrics, benchmarks, or performance improvements
-           - AVOID generic phrases like "innovative", "state-of-the-art", "comprehensive"
-           - BE CONCRETE: "Reduces memory usage by 50%", "Enables offline processing", "First to combine X with Y"
-        
-        5. CATEGORY
-           - Choose ONE: Research Paper, Code Repository, Article, Tool, Documentation, Tutorial, Other
-        
-        6. TAGS
-           - Provide 5-8 relevant keywords
-           - Include: domain (e.g., machine-learning, nlp), technologies (e.g., transformers, pytorch), concepts (e.g., attention, rag)
-        
-        OUTPUT FORMAT (JSON only, no markdown, no code blocks):
-        {
-          "title": "exact title here",
-          "summary": "YOUR SYNTHESIZED summary in your own words - NOT a copy of the abstract",
-          "whatIsIt": "clear explanation of what this resource is, its type, domain, and key concepts",
-          "whyAdvantageous": "specific, concrete practical value with use cases, who benefits, and realistic scenarios",
-          "category": "Category Name",
-          "tags": ["tag1", "tag2", "tag3", "tag4", "tag5"]
-        }
-        
-        CRITICAL INSTRUCTIONS:
-        - ANALYZE and SYNTHESIZE - do not just extract or copy text
-        - Your summary should demonstrate UNDERSTANDING, not just information retrieval
-        - Be SPECIFIC and CONCRETE in the "whyAdvantageous" field
-        - Focus on PRACTICAL VALUE and REAL-WORLD APPLICATIONS
-        - Avoid marketing language and generic superlatives
-        
-        """
-        
-        // Add metadata context
-        if let metadata = metadata {
-            let metadataContext = metadata.contextString()
-            if !metadataContext.isEmpty {
-                prompt += "\nMETADATA:\n\(metadataContext)\n\n"
-            }
-        }
         
         // Provide substantial content for analysis
         let maxContentLength = isPaper ? 8000 : 5000
         let contentToInclude: String
         if content.count > maxContentLength {
             if isPaper {
-                // For papers: Prioritize abstract, introduction, and conclusion
                 let beginning = String(content.prefix(maxContentLength * 3 / 4))
                 let end = String(content.suffix(maxContentLength / 4))
                 contentToInclude = "\(beginning)\n\n[... middle sections truncated ...]\n\n\(end)"
@@ -160,17 +53,47 @@ struct URLMetadataExtractor {
             contentToInclude = content
         }
         
-        prompt += """
-        CONTENT TO ANALYZE:
+        // Build prompt - SIMPLER for small models
+        var prompt = """
+        Extract metadata from this content and return ONLY valid JSON with these exact fields:
+
+        {
+          "title": "the exact title",
+          "summary": "2-3 sentences about what this is",
+          "whatIsIt": "One sentence starting with: A research paper about... or A tool for... or An article about...",
+          "whyAdvantageous": "Why someone would use this",
+          "category": "Research Paper",
+          "tags": ["tag1", "tag2", "tag3"]
+        }
+
+        IMPORTANT: Use these exact field names: title, summary, whatIsIt, whyAdvantageous, category, tags
+        Do NOT use: description, or any other field names.
+
+        Content to analyze:
         \(contentToInclude)
         
-        Now, analyze this content deeply and produce the JSON output.
-        Remember:
-        - SYNTHESIZE the summary in your own words
-        - Be SPECIFIC about practical value
-        - Focus on UNDERSTANDING and ANALYSIS, not just extraction
+        URL: \(url.absoluteString)
         
-        Return ONLY the JSON object:
+        """
+
+        // Add metadata if available
+        if let metadata = metadata {
+            let metadataContext = metadata.contextString()
+            if !metadataContext.isEmpty {
+                prompt += "\nMETADATA: \(metadataContext)\n\n"
+            }
+        }
+
+        // Simple instructions
+        prompt += """
+
+        Instructions:
+        - Extract the exact title
+        - Write summary in your own words (do not copy abstract)
+        - For category, choose ONE: Research Paper, Code Repository, Article, Tool, Documentation, Tutorial, Other
+        - Provide 5-8 relevant tags
+
+        Return ONLY the JSON object above with filled values. No other text.
         """
         
         return prompt
@@ -210,11 +133,26 @@ struct URLMetadataExtractor {
             // Try manual parsing if Codable fails
             if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
                 let title = json["title"] as? String
-                let summary = (json["summary"] as? String) ?? (json["description"] as? String)
+
+                // Handle both correct and incorrect field names
+                var summary = json["summary"] as? String
+                var whatIsIt = json["whatIsIt"] as? String
+                let whyAdvantageous = json["whyAdvantageous"] as? String
+
+                // Fallback: if model used 'description' instead of structured fields
+                if let description = json["description"] as? String {
+                    // Use description as summary if summary is missing
+                    if summary == nil || summary!.isEmpty {
+                        summary = description
+                    }
+                    // Use description as whatIsIt if missing
+                    if whatIsIt == nil || whatIsIt!.isEmpty {
+                        whatIsIt = description
+                    }
+                }
+
                 let tags = json["tags"] as? [String] ?? []
                 let category = json["category"] as? String
-                let whatIsIt = json["whatIsIt"] as? String
-                let whyAdvantageous = json["whyAdvantageous"] as? String
                 
                 return URLMetadata(
                     title: title,
@@ -241,19 +179,8 @@ struct URLMetadataExtractor {
             "This",
             "The",
             "It",
-            "NeuralForecast",
-            "neuralforecast",
-            "GAIA",
-            "gaia",
-            "Granite",
-            "granite",
-            "Enterprise",
-            "enterprise",
-            "Firecrawl",
-            "firecrawl",
-            "eCeLLM",
-            "Mercury",
-            "LEANN"
+            "A ",
+            "An "
         ]
         
         // Find the earliest content separator
@@ -408,23 +335,13 @@ struct URLMetadataExtractor {
     
     // Helper to find where actual content starts (after prompt text)
     private static func findContentStart(in text: String) -> String.Index? {
-        // Look for common content start patterns
+        // Look for common content start patterns (generic sentence starters)
         let contentStarters = [
-            "neuralforecast",
-            "gaia",
-            "granite",
-            "enterprise",
-            "firecrawl",
-            "eCeLLM",
-            "Mercury",
-            "LEANN",
             "This",
             "The",
             "A ",
             "An ",
-            "It ",
-            "NeuralForecast",
-            "GAIA"
+            "It "
         ]
         
         for starter in contentStarters {
@@ -437,6 +354,12 @@ struct URLMetadataExtractor {
             }
         }
         
+        // Fallback: look for the first capitalized word that starts a sentence
+        let sentencePattern = "(?:^|\\. )([A-Z][a-z]+\\s)"
+        if let range = text.range(of: sentencePattern, options: .regularExpression) {
+            return range.lowerBound
+        }
+
         return nil
     }
     
@@ -537,19 +460,72 @@ struct URLMetadataExtractor {
         metadata: ContentMetadata?,
         llmService: LLMService
     ) async throws -> URLMetadata {
+        let separator = String(repeating: "=", count: 80)
+        let dashSeparator = String(repeating: "-", count: 80)
+
+        print("\n\(separator)")
+        print("🔍 URL METADATA EXTRACTION DEBUG")
+        print(separator)
+        print("URL: \(url.absoluteString)")
+        print("Content length: \(content.count) characters")
+        print("Has metadata: \(metadata != nil)")
+        print(dashSeparator)
+
         // Build prompt
         let prompt = buildExtractionPrompt(url: url, content: content, metadata: metadata)
         
+        print("📝 PROMPT BUILT:")
+        print("Prompt length: \(prompt.count) characters")
+        print("First 500 chars of prompt:")
+        print(String(prompt.prefix(500)))
+        print(dashSeparator)
+
         // Call LLM
-        let response = try await llmService.generateChatResponse(prompt: prompt, context: nil)
+        print("🤖 CALLING LLM SERVICE...")
+        print("LLM Service type: \(type(of: llmService))")
+
+        let response: String
+        do {
+            response = try await llmService.generateChatResponse(prompt: prompt, context: nil)
+            print("✅ LLM RESPONSE RECEIVED")
+            print("Response length: \(response.count) characters")
+            print("\n📄 FULL LLM RESPONSE:")
+            print(response)
+            print(dashSeparator)
+        } catch {
+            print("❌ LLM CALL FAILED: \(error)")
+            print(separator)
+            throw error
+        }
         
         // Try JSON parsing first
+        print("🔧 ATTEMPTING JSON PARSING...")
         if let jsonMetadata = parseJSONResponse(response) {
+            print("✅ JSON PARSING SUCCESSFUL")
+            print("Extracted metadata:")
+            print("  Title: \(jsonMetadata.title ?? "nil")")
+            print("  Summary: \(jsonMetadata.summary ?? "nil")")
+            print("  What Is It: \(jsonMetadata.whatIsIt ?? "nil")")
+            print("  Why Advantageous: \(jsonMetadata.whyAdvantageous ?? "nil")")
+            print("  Category: \(jsonMetadata.category ?? "nil")")
+            print("  Tags: \(jsonMetadata.tags.joined(separator: ", "))")
+            print(separator)
             return jsonMetadata
         }
         
         // Fallback to text parsing
-        return parseTextResponse(response)
+        print("⚠️ JSON PARSING FAILED - USING TEXT FALLBACK")
+        let textMetadata = parseTextResponse(response)
+        print("Extracted metadata (text parsing):")
+        print("  Title: \(textMetadata.title ?? "nil")")
+        print("  Summary: \(textMetadata.summary ?? "nil")")
+        print("  What Is It: \(textMetadata.whatIsIt ?? "nil")")
+        print("  Why Advantageous: \(textMetadata.whyAdvantageous ?? "nil")")
+        print("  Category: \(textMetadata.category ?? "nil")")
+        print("  Tags: \(textMetadata.tags.joined(separator: ", "))")
+        print(separator)
+
+        return textMetadata
     }
 }
 

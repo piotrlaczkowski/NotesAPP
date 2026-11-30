@@ -99,6 +99,7 @@ struct ReleaseView: View {
             }
             .task {
                 await viewModel.loadReleases()
+                await ReleaseService.shared.restorePublished()
             }
             .refreshable {
                 await viewModel.loadReleases()

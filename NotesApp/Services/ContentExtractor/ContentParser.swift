@@ -15,16 +15,22 @@ struct ContentParser {
         let articlePatterns = [
             "<article[^>]*>(.*?)</article>",
             "<main[^>]*>(.*?)</main>",
+            "<div[^>]*role=['\"]main['\"][^>]*>(.*?)</div>",
+            "<div[^>]*class=['\"][^'\"]*article[_-]?body[^'\"]*['\"][^>]*>(.*?)</div>",
+            "<div[^>]*class=['\"][^'\"]*post[_-]?content[^'\"]*['\"][^>]*>(.*?)</div>",
+            "<div[^>]*class=['\"][^'\"]*entry[_-]?content[^'\"]*['\"][^>]*>(.*?)</div>",
             "<div[^>]*class=['\"][^'\"]*article[^'\"]*['\"][^>]*>(.*?)</div>",
             "<div[^>]*class=['\"][^'\"]*content[^'\"]*['\"][^>]*>(.*?)</div>",
             "<div[^>]*id=['\"][^'\"]*content[^'\"]*['\"][^>]*>(.*?)</div>",
+            "<div[^>]*itemprop=['\"]articleBody['\"][^>]*>(.*?)</div>",
+            "<section[^>]*class=['\"][^'\"]*article[^'\"]*['\"][^>]*>(.*?)</section>",
             "<body[^>]*>(.*?)</body>"
         ]
         
         var extractedContent = cleaned
         
         for pattern in articlePatterns {
-            if let range = cleaned.range(of: pattern, options: [String.CompareOptions.regularExpression, String.CompareOptions.caseInsensitive]) {
+            if let range = cleaned.range(of: "(?s)" + pattern, options: [String.CompareOptions.regularExpression, String.CompareOptions.caseInsensitive]) {
                 let match = String(cleaned[range])
                 if match.count > 100 { // Only use if substantial content
                     extractedContent = match
@@ -42,8 +48,25 @@ struct ContentParser {
             .replacingOccurrences(of: "&gt;", with: ">", options: String.CompareOptions.caseInsensitive)
             .replacingOccurrences(of: "&quot;", with: "\"", options: String.CompareOptions.caseInsensitive)
             .replacingOccurrences(of: "&#39;", with: "'", options: String.CompareOptions.caseInsensitive)
+            .replacingOccurrences(of: "&#x27;", with: "'", options: String.CompareOptions.caseInsensitive)
+            .replacingOccurrences(of: "&#xA0;", with: " ", options: String.CompareOptions.caseInsensitive)
             .replacingOccurrences(of: "&apos;", with: "'", options: String.CompareOptions.caseInsensitive)
         
+        // Decode generic numeric entities (e.g. &#8217; &#169;)
+        let numericEntityPattern = "&#(\\d+);"
+        if let regex = try? NSRegularExpression(pattern: numericEntityPattern, options: []) {
+            let nsRange = NSRange(text.startIndex..<text.endIndex, in: text)
+            let entityMatches = regex.matches(in: text, options: [], range: nsRange).reversed()
+            for entityMatch in entityMatches {
+                if let codeRange = Range(entityMatch.range(at: 1), in: text),
+                   let code = UInt32(text[codeRange]),
+                   let scalar = Unicode.Scalar(code) {
+                    let charRange = Range(entityMatch.range, in: text)!
+                    text.replaceSubrange(charRange, with: String(Character(scalar)))
+                }
+            }
+        }
+
         // Remove common noise patterns that appear in extracted content
         let noisePatterns = [
             "Skip to content",
@@ -51,17 +74,44 @@ struct ContentParser {
             "Jump to navigation",
             "Cookie consent",
             "Accept cookies",
+            "Accept all cookies",
+            "Reject all cookies",
+            "Manage cookie preferences",
+            "Cookie settings",
             "We use cookies",
+            "This site uses cookies",
+            "This website uses cookies",
+            "By continuing to use this site",
+            "By using this website you agree",
+            "GDPR consent",
+            "Privacy settings",
             "Subscribe to newsletter",
+            "Subscribe to our newsletter",
             "Newsletter signup",
+            "Sign up for our newsletter",
+            "Enter your email",
+            "Join our mailing list",
+            "Get updates in your inbox",
             "Related articles",
             "Share this article",
+            "Share on Facebook",
+            "Share on Twitter",
+            "Share on LinkedIn",
+            "Share on Reddit",
+            "Copy link",
+            "Tweet this",
+            "Pin it",
             "Advertisement",
             "Ad:",
+            "Sponsored content",
             "Loading...",
             "Please enable JavaScript",
             "Enable cookies",
-            "This website uses cookies"
+            "Subscribe to continue reading",
+            "Already a subscriber?",
+            "Create a free account",
+            "Sign in to read",
+            "Read more with a free account"
         ]
         
         for pattern in noisePatterns {
@@ -189,7 +239,7 @@ struct ContentParser {
     
     private static func extractMetaProperty(from html: String, property: String) -> String? {
         let pattern = "<meta[^>]*property=['\"]\(property)['\"][^>]*content=['\"]([^'\"]+)['\"]"
-        if let range = html.range(of: pattern, options: [String.CompareOptions.regularExpression, String.CompareOptions.caseInsensitive]) {
+        if let range = html.range(of: "(?s)" + pattern, options: [String.CompareOptions.regularExpression, String.CompareOptions.caseInsensitive]) {
             let match = String(html[range])
             if let contentMatch = match.range(of: "content=['\"]([^'\"]+)['\"]", options: String.CompareOptions.regularExpression) {
                 var content = String(match[contentMatch])
@@ -204,7 +254,7 @@ struct ContentParser {
     
     private static func extractMetaContent(from html: String, name: String) -> String? {
         let pattern = "<meta[^>]*name=['\"]\(name)['\"][^>]*content=['\"]([^'\"]+)['\"]"
-        if let range = html.range(of: pattern, options: [String.CompareOptions.regularExpression, String.CompareOptions.caseInsensitive]) {
+        if let range = html.range(of: "(?s)" + pattern, options: [String.CompareOptions.regularExpression, String.CompareOptions.caseInsensitive]) {
             let match = String(html[range])
             if let contentMatch = match.range(of: "content=['\"]([^'\"]+)['\"]", options: String.CompareOptions.regularExpression) {
                 var content = String(match[contentMatch])
@@ -218,17 +268,36 @@ struct ContentParser {
     }
     
     private static func decodeHTMLEntities(in text: String) -> String {
-        return text
+        var result = text
             .replacingOccurrences(of: "&nbsp;", with: " ", options: .caseInsensitive)
             .replacingOccurrences(of: "&amp;", with: "&", options: .caseInsensitive)
             .replacingOccurrences(of: "&lt;", with: "<", options: .caseInsensitive)
             .replacingOccurrences(of: "&gt;", with: ">", options: .caseInsensitive)
             .replacingOccurrences(of: "&quot;", with: "\"", options: .caseInsensitive)
             .replacingOccurrences(of: "&#39;", with: "'", options: .caseInsensitive)
+            .replacingOccurrences(of: "&#x27;", with: "'", options: .caseInsensitive)
+            .replacingOccurrences(of: "&#xA0;", with: " ", options: .caseInsensitive)
             .replacingOccurrences(of: "&apos;", with: "'", options: .caseInsensitive)
             .replacingOccurrences(of: "&hellip;", with: "...", options: .caseInsensitive)
             .replacingOccurrences(of: "&mdash;", with: "—", options: .caseInsensitive)
             .replacingOccurrences(of: "&ndash;", with: "–", options: .caseInsensitive)
+
+        // Decode generic numeric entities (e.g. &#8217; &#169;)
+        let numericPattern = "&#(\\d+);"
+        if let regex = try? NSRegularExpression(pattern: numericPattern, options: []) {
+            let nsRange = NSRange(result.startIndex..<result.endIndex, in: result)
+            let matches = regex.matches(in: result, options: [], range: nsRange).reversed()
+            for match in matches {
+                if let codeRange = Range(match.range(at: 1), in: result),
+                   let code = UInt32(result[codeRange]),
+                   let scalar = Unicode.Scalar(code) {
+                    let charRange = Range(match.range, in: result)!
+                    result.replaceSubrange(charRange, with: String(Character(scalar)))
+                }
+            }
+        }
+
+        return result
     }
     
     // MARK: - OpenGraph Tag Extraction

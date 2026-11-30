@@ -10,7 +10,7 @@ struct NotesCardView: View {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 8) {
                         if let category = note.category {
-                            CategoryBadge(category: category)
+                            LocalCardCategoryBadge(category: category)
                         }
                         
                         Text(note.title)
@@ -23,7 +23,7 @@ struct NotesCardView: View {
                     
                     Spacer()
                     
-                    SyncStatusBadge(status: note.syncStatus)
+                    LocalCardSyncStatusBadge(status: note.syncStatus)
                 }
                 
                 // Summary
@@ -34,6 +34,59 @@ struct NotesCardView: View {
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                 
+                // Why Read This - Impact Statement (shown when available)
+                if !note.impactStatement.isEmpty {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "lightbulb.fill")
+                            .font(.caption)
+                            .foregroundColor(.yellow)
+                        Text(note.impactStatement)
+                            .font(.caption)
+                            .fontWeight(.medium)
+                            .foregroundColor(.primary.opacity(0.9))
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8)
+                            .fill(Color.yellow.opacity(0.12))
+                    )
+                } else if let why = note.whyAdvantageous, !why.isEmpty {
+                    // Fallback to whyAdvantageous if no impact statement
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "star.fill")
+                            .font(.caption)
+                            .foregroundColor(.orange)
+                        Text(why)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8)
+                            .fill(Color.orange.opacity(0.08))
+                    )
+                }
+
+                // Key Insights badges (if available)
+                if !note.keyInsights.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(note.keyInsights.prefix(3), id: \.self) { insight in
+                                Text("• \(insight)")
+                                    .font(.caption2)
+                                    .foregroundColor(.blue.opacity(0.9))
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+                }
+
                 // Tags
                 if !note.tags.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -202,7 +255,7 @@ struct CardButtonStyle: ButtonStyle {
 }
 
 // MARK: - Supporting Views
-private struct CategoryBadge: View {
+private struct LocalCardCategoryBadge: View {
     let category: String
     
     var body: some View {
@@ -248,7 +301,7 @@ private struct CategoryBadge: View {
     }
 }
 
-private struct SyncStatusBadge: View {
+private struct LocalCardSyncStatusBadge: View {
     let status: SyncStatus
     
     var body: some View {

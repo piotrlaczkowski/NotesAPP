@@ -20,7 +20,7 @@ actor URLContentExtractor {
         // Route to specialized extractors based on domain
         if url.host?.contains("arxiv.org") == true {
             return try await extractArXivContent(url: url)
-        } else if url.host?.contains("github.com") == true {
+        } else if KnowledgeIndex.category(url) == "Code Repository" {
             return try await extractGitHubContent(url: url)
         } else if url.host?.contains("medium.com") == true {
             return try await extractMediumContent(url: url)
@@ -52,26 +52,20 @@ actor URLContentExtractor {
     /// Enhanced extraction that returns both content and metadata
     /// This method is more efficient as it extracts both from a single fetch when possible
     func extractContentWithMetadata(from url: URL) async throws -> ExtractionResult {
-        // For PDFs, extract content and return basic metadata
-        if url.pathExtension.lowercased() == "pdf" || url.absoluteString.lowercased().contains(".pdf") {
-            if let pdfText = try? await PDFExtractor.extractText(from: url), !pdfText.isEmpty {
-                return ExtractionResult(
-                    content: pdfText,
-                    metadata: createBasicMetadata(from: url)
-                )
-            }
-        }
-        
         // Fetch once and extract both content and metadata
         var request = URLRequest(url: url)
-        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
+        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15", forHTTPHeaderField: "User-Agent")
+        request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
         request.timeoutInterval = 30.0
         
         // Wrap in timeout to prevent indefinite hangs (35 second absolute timeout)
         let (data, response): (Data, URLResponse) = try await withThrowingTaskGroup(of: (Data, URLResponse).self) { group in
             // Network request task
             group.addTask {
-                try await URLSession.shared.data(for: request)
+                let (file, response) = try await URLSession.shared.download(for: request)
+                let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                guard size <= 48 * 1024 * 1024 else { throw ContentExtractionError.sourceTooLarge }
+                return (try Data(contentsOf: file, options: .mappedIfSafe), response)
             }
             
             // Timeout task
@@ -113,7 +107,7 @@ actor URLContentExtractor {
                     // Extract paper ID from path (e.g., /pdf/2510.17800 -> 2510.17800)
                     let paperId = url.pathComponents.last?.replacingOccurrences(of: ".pdf", with: "") ?? ""
                     if !paperId.isEmpty, let abstractURL = URL(string: "https://arxiv.org/abs/\(paperId)") {
-                        throw ContentExtractionError.arxivPdfNotExtractable(suggestedURL: abstractURL)
+                        return try await extractContentWithMetadata(from: abstractURL)
                     }
                 }
                 // PDF extraction failed - provide helpful error
@@ -130,30 +124,44 @@ actor URLContentExtractor {
             // Extract content based on URL type (use already fetched HTML)
             let content: String
             if url.host?.contains("arxiv.org") == true {
-                // Use HTML we already fetched for ArXiv
-                var arxivContent = ""
-                if let title = ContentParser.extractTitle(from: html) {
-                    arxivContent += title + "\n\n"
-                }
-                if let abstract = extractArXivAbstract(from: html) {
-                    arxivContent += "Abstract:\n\(abstract)\n\n"
-                }
-                let mainContent = ContentParser.extractMainContent(from: html)
-                content = arxivContent + mainContent
-            } else if url.host?.contains("github.com") == true {
-                // Try to extract GitHub content from fetched HTML
-                let mainContent = ContentParser.extractMainContent(from: html)
-                if mainContent.contains("README") || mainContent.count > 200 {
-                    content = mainContent
-                } else {
-                    // Fall back to re-fetching with GitHub-specific logic
-                    content = try await extractGitHubContent(url: url)
-                }
+                content = try await extractArXivContent(url: url, existingHTML: html)
+            } else if KnowledgeIndex.category(url) == "Code Repository" {
+                content = try await extractGitHubContent(url: url, existingHTML: html)
+            } else if url.host?.contains("medium.com") == true {
+                content = try await extractMediumContent(url: url, existingHTML: html)
+            } else if url.host?.contains("twitter.com") == true || url.host?.contains("x.com") == true {
+                content = try await extractTwitterContent(url: url, existingHTML: html)
+            } else if url.host?.contains("youtube.com") == true || url.host?.contains("youtu.be") == true {
+                content = try await extractYouTubeContent(url: url, existingHTML: html)
+            } else if url.host?.contains("linkedin.com") == true {
+                content = try await extractLinkedInContent(url: url, existingHTML: html)
+            } else if url.host?.contains("stackoverflow.com") == true || url.host?.contains("stackexchange.com") == true {
+                content = try await extractStackOverflowContent(url: url, existingHTML: html)
+            } else if url.host?.contains("producthunt.com") == true {
+                content = try await extractProductHuntContent(url: url, existingHTML: html)
+            } else if url.host?.contains("reddit.com") == true {
+                content = try await extractRedditContent(url: url, existingHTML: html)
+            } else if url.host?.contains("wikipedia.org") == true {
+                content = try await extractWikipediaContent(url: url, existingHTML: html)
+            } else if url.host?.contains("substack.com") == true {
+                content = try await extractSubstackContent(url: url, existingHTML: html)
+            } else if url.host?.contains("notion.so") == true {
+                content = try await extractNotionContent(url: url, existingHTML: html)
+            } else if url.host?.contains("docs.google.com") == true {
+                content = try await extractGoogleDocsContent(url: url, existingHTML: html)
             } else {
                 // Use the fetched HTML
                 var extractedContent = ContentParser.extractMainContent(from: html)
                 if extractedContent.isEmpty {
-                    // Fallback: use title and description
+                    // Fallback 1: try extracting all <p> tags
+                    extractedContent = extractParagraphContent(from: html)
+                }
+                if extractedContent.isEmpty {
+                    // Fallback 2: try JSON-LD structured data
+                    extractedContent = extractJSONLDContent(from: html)
+                }
+                if extractedContent.isEmpty {
+                    // Fallback 3: use title and description
                     var fallbackContent = ""
                     if let title = ContentParser.extractTitle(from: html) {
                         fallbackContent += title + "\n\n"
@@ -161,9 +169,11 @@ actor URLContentExtractor {
                     if let desc = ContentParser.extractMetaDescription(from: html) {
                         fallbackContent += desc + "\n\n"
                     }
-                    fallbackContent += html
+                    if fallbackContent.isEmpty { throw ContentExtractionError.invalidData }
                     extractedContent = fallbackContent
                 }
+                // Apply content quality check
+                extractedContent = ensureContentQuality(extractedContent, html: html)
                 content = extractedContent
             }
             
@@ -230,17 +240,23 @@ actor URLContentExtractor {
         )
     }
     
-    private func extractArXivContent(url: URL) async throws -> String {
+    private func extractArXivContent(url: URL, existingHTML: String? = nil) async throws -> String {
         // ArXiv paper extraction - parse HTML to get title, authors, abstract
-        let (data, response) = try await URLSession.shared.data(from: url)
-        
-        guard let httpResponse = response as? HTTPURLResponse,
-              (200...299).contains(httpResponse.statusCode) else {
-            throw ContentExtractionError.httpError
-        }
-        
-        guard let html = String(data: data, encoding: .utf8) else {
-            throw ContentExtractionError.invalidData
+        let html: String
+        if let existing = existingHTML {
+            html = existing
+        } else {
+            let (data, response) = try await URLSession.shared.data(from: url)
+
+            guard let httpResponse = response as? HTTPURLResponse,
+                  (200...299).contains(httpResponse.statusCode) else {
+                throw ContentExtractionError.httpError
+            }
+
+            guard let fetchedHtml = String(data: data, encoding: .utf8) else {
+                throw ContentExtractionError.invalidData
+            }
+            html = fetchedHtml
         }
         
         // Extract ArXiv-specific content
@@ -267,7 +283,7 @@ actor URLContentExtractor {
             content += mainContent
         }
         
-        return content.isEmpty ? html : content
+        return content.isEmpty ? ContentParser.extractMainContent(from: html) : content
     }
     
     private func extractArXivField(from html: String, field: String) -> String? {
@@ -287,7 +303,7 @@ actor URLContentExtractor {
     
     private func extractArXivAbstract(from html: String) -> String? {
         // Extract abstract block
-        let pattern = "<blockquote[^>]*class=['\"]abstract[^>]*>(.*?)</blockquote>"
+        let pattern = "(?s)<blockquote[^>]*class=['\"]abstract[^>]*>(.*?)</blockquote>"
         if let range = html.range(of: pattern, options: [String.CompareOptions.regularExpression, String.CompareOptions.caseInsensitive]) {
             let match = String(html[range])
             let cleaned = match
@@ -299,7 +315,7 @@ actor URLContentExtractor {
         return nil
     }
     
-    private func extractGitHubContent(url: URL) async throws -> String {
+    private func extractGitHubContent(url: URL, existingHTML: String? = nil) async throws -> String {
         // GitHub repo - extract README using GitHub API or HTML parsing
         var content = ""
         
@@ -363,19 +379,26 @@ actor URLContentExtractor {
         }
         
         // Fallback: Parse HTML for README and description
-        var request = URLRequest(url: url)
-        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
-        request.timeoutInterval = 30.0
-        
-        let (data, response) = try await URLSession.shared.data(for: request)
-        
-        guard let httpResponse = response as? HTTPURLResponse,
-              (200...299).contains(httpResponse.statusCode) else {
-            throw ContentExtractionError.httpError
-        }
-        
-        guard let html = String(data: data, encoding: .utf8) else {
-            throw ContentExtractionError.invalidData
+        let html: String
+        if let existing = existingHTML {
+            html = existing
+        } else {
+            var request = URLRequest(url: url)
+            request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15", forHTTPHeaderField: "User-Agent")
+            request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
+            request.timeoutInterval = 30.0
+
+            let (data, response) = try await URLSession.shared.data(for: request)
+
+            guard let httpResponse = response as? HTTPURLResponse,
+                  (200...299).contains(httpResponse.statusCode) else {
+                throw ContentExtractionError.httpError
+            }
+
+            guard let fetchedHtml = String(data: data, encoding: .utf8) else {
+                throw ContentExtractionError.invalidData
+            }
+            html = fetchedHtml
         }
         
         // Extract repository title and description from HTML
@@ -426,16 +449,22 @@ actor URLContentExtractor {
         return htmlContent.isEmpty ? html : htmlContent
     }
     
-    private func extractMediumContent(url: URL) async throws -> String {
-        var request = URLRequest(url: url)
-        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
-        
-        let (data, response) = try await URLSession.shared.data(for: request)
-        
-        guard let httpResponse = response as? HTTPURLResponse,
-              (200...299).contains(httpResponse.statusCode),
-              let html = String(data: data, encoding: .utf8) else {
-            throw ContentExtractionError.httpError
+    private func extractMediumContent(url: URL, existingHTML: String? = nil) async throws -> String {
+        let html: String
+        if let existing = existingHTML {
+            html = existing
+        } else {
+            var request = URLRequest(url: url)
+            request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15", forHTTPHeaderField: "User-Agent")
+
+            let (data, response) = try await URLSession.shared.data(for: request)
+
+            guard let httpResponse = response as? HTTPURLResponse,
+                  (200...299).contains(httpResponse.statusCode),
+                  let fetchedHtml = String(data: data, encoding: .utf8) else {
+                throw ContentExtractionError.httpError
+            }
+            html = fetchedHtml
         }
         
         var content = "Medium Article\n\n"
@@ -473,16 +502,22 @@ actor URLContentExtractor {
         return content + ContentParser.extractMainContent(from: html)
     }
     
-    private func extractTwitterContent(url: URL) async throws -> String {
-        var request = URLRequest(url: url)
-        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
-        
-        let (data, response) = try await URLSession.shared.data(for: request)
-        
-        guard let httpResponse = response as? HTTPURLResponse,
-              (200...299).contains(httpResponse.statusCode),
-              let html = String(data: data, encoding: .utf8) else {
-            throw ContentExtractionError.httpError
+    private func extractTwitterContent(url: URL, existingHTML: String? = nil) async throws -> String {
+        let html: String
+        if let existing = existingHTML {
+            html = existing
+        } else {
+            var request = URLRequest(url: url)
+            request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15", forHTTPHeaderField: "User-Agent")
+
+            let (data, response) = try await URLSession.shared.data(for: request)
+
+            guard let httpResponse = response as? HTTPURLResponse,
+                  (200...299).contains(httpResponse.statusCode),
+                  let fetchedHtml = String(data: data, encoding: .utf8) else {
+                throw ContentExtractionError.httpError
+            }
+            html = fetchedHtml
         }
         
         var content = "Tweet/Post\n\n"
@@ -505,16 +540,22 @@ actor URLContentExtractor {
         return content
     }
     
-    private func extractYouTubeContent(url: URL) async throws -> String {
-        var request = URLRequest(url: url)
-        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
-        
-        let (data, response) = try await URLSession.shared.data(for: request)
-        
-        guard let httpResponse = response as? HTTPURLResponse,
-              (200...299).contains(httpResponse.statusCode),
-              let html = String(data: data, encoding: .utf8) else {
-            throw ContentExtractionError.httpError
+    private func extractYouTubeContent(url: URL, existingHTML: String? = nil) async throws -> String {
+        let html: String
+        if let existing = existingHTML {
+            html = existing
+        } else {
+            var request = URLRequest(url: url)
+            request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15", forHTTPHeaderField: "User-Agent")
+
+            let (data, response) = try await URLSession.shared.data(for: request)
+
+            guard let httpResponse = response as? HTTPURLResponse,
+                  (200...299).contains(httpResponse.statusCode),
+                  let fetchedHtml = String(data: data, encoding: .utf8) else {
+                throw ContentExtractionError.httpError
+            }
+            html = fetchedHtml
         }
         
         var content = "🎥 YouTube Video\n\n"
@@ -542,16 +583,22 @@ actor URLContentExtractor {
         return content
     }
     
-    private func extractLinkedInContent(url: URL) async throws -> String {
-        var request = URLRequest(url: url)
-        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
-        
-        let (data, response) = try await URLSession.shared.data(for: request)
-        
-        guard let httpResponse = response as? HTTPURLResponse,
-              (200...299).contains(httpResponse.statusCode),
-              let html = String(data: data, encoding: .utf8) else {
-            throw ContentExtractionError.httpError
+    private func extractLinkedInContent(url: URL, existingHTML: String? = nil) async throws -> String {
+        let html: String
+        if let existing = existingHTML {
+            html = existing
+        } else {
+            var request = URLRequest(url: url)
+            request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15", forHTTPHeaderField: "User-Agent")
+
+            let (data, response) = try await URLSession.shared.data(for: request)
+
+            guard let httpResponse = response as? HTTPURLResponse,
+                  (200...299).contains(httpResponse.statusCode),
+                  let fetchedHtml = String(data: data, encoding: .utf8) else {
+                throw ContentExtractionError.httpError
+            }
+            html = fetchedHtml
         }
         
         var content = "💼 LinkedIn\n\n"
@@ -568,16 +615,22 @@ actor URLContentExtractor {
         return content
     }
     
-    private func extractStackOverflowContent(url: URL) async throws -> String {
-        var request = URLRequest(url: url)
-        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
-        
-        let (data, response) = try await URLSession.shared.data(for: request)
-        
-        guard let httpResponse = response as? HTTPURLResponse,
-              (200...299).contains(httpResponse.statusCode),
-              let html = String(data: data, encoding: .utf8) else {
-            throw ContentExtractionError.httpError
+    private func extractStackOverflowContent(url: URL, existingHTML: String? = nil) async throws -> String {
+        let html: String
+        if let existing = existingHTML {
+            html = existing
+        } else {
+            var request = URLRequest(url: url)
+            request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15", forHTTPHeaderField: "User-Agent")
+
+            let (data, response) = try await URLSession.shared.data(for: request)
+
+            guard let httpResponse = response as? HTTPURLResponse,
+                  (200...299).contains(httpResponse.statusCode),
+                  let fetchedHtml = String(data: data, encoding: .utf8) else {
+                throw ContentExtractionError.httpError
+            }
+            html = fetchedHtml
         }
         
         var content = "❓ Stack Overflow\n\n"
@@ -615,16 +668,22 @@ actor URLContentExtractor {
         return content
     }
     
-    private func extractProductHuntContent(url: URL) async throws -> String {
-        var request = URLRequest(url: url)
-        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
-        
-        let (data, response) = try await URLSession.shared.data(for: request)
-        
-        guard let httpResponse = response as? HTTPURLResponse,
-              (200...299).contains(httpResponse.statusCode),
-              let html = String(data: data, encoding: .utf8) else {
-            throw ContentExtractionError.httpError
+    private func extractProductHuntContent(url: URL, existingHTML: String? = nil) async throws -> String {
+        let html: String
+        if let existing = existingHTML {
+            html = existing
+        } else {
+            var request = URLRequest(url: url)
+            request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15", forHTTPHeaderField: "User-Agent")
+
+            let (data, response) = try await URLSession.shared.data(for: request)
+
+            guard let httpResponse = response as? HTTPURLResponse,
+                  (200...299).contains(httpResponse.statusCode),
+                  let fetchedHtml = String(data: data, encoding: .utf8) else {
+                throw ContentExtractionError.httpError
+            }
+            html = fetchedHtml
         }
         
         var content = "🚀 Product Hunt\n\n"
@@ -641,16 +700,22 @@ actor URLContentExtractor {
         return content
     }
     
-    private func extractRedditContent(url: URL) async throws -> String {
-        var request = URLRequest(url: url)
-        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
-        
-        let (data, response) = try await URLSession.shared.data(for: request)
-        
-        guard let httpResponse = response as? HTTPURLResponse,
-              (200...299).contains(httpResponse.statusCode),
-              let html = String(data: data, encoding: .utf8) else {
-            throw ContentExtractionError.httpError
+    private func extractRedditContent(url: URL, existingHTML: String? = nil) async throws -> String {
+        let html: String
+        if let existing = existingHTML {
+            html = existing
+        } else {
+            var request = URLRequest(url: url)
+            request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15", forHTTPHeaderField: "User-Agent")
+
+            let (data, response) = try await URLSession.shared.data(for: request)
+
+            guard let httpResponse = response as? HTTPURLResponse,
+                  (200...299).contains(httpResponse.statusCode),
+                  let fetchedHtml = String(data: data, encoding: .utf8) else {
+                throw ContentExtractionError.httpError
+            }
+            html = fetchedHtml
         }
         
         var content = "🔗 Reddit Post\n\n"
@@ -667,16 +732,22 @@ actor URLContentExtractor {
         return content
     }
     
-    private func extractWikipediaContent(url: URL) async throws -> String {
-        var request = URLRequest(url: url)
-        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
-        
-        let (data, response) = try await URLSession.shared.data(for: request)
-        
-        guard let httpResponse = response as? HTTPURLResponse,
-              (200...299).contains(httpResponse.statusCode),
-              let html = String(data: data, encoding: .utf8) else {
-            throw ContentExtractionError.httpError
+    private func extractWikipediaContent(url: URL, existingHTML: String? = nil) async throws -> String {
+        let html: String
+        if let existing = existingHTML {
+            html = existing
+        } else {
+            var request = URLRequest(url: url)
+            request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15", forHTTPHeaderField: "User-Agent")
+
+            let (data, response) = try await URLSession.shared.data(for: request)
+
+            guard let httpResponse = response as? HTTPURLResponse,
+                  (200...299).contains(httpResponse.statusCode),
+                  let fetchedHtml = String(data: data, encoding: .utf8) else {
+                throw ContentExtractionError.httpError
+            }
+            html = fetchedHtml
         }
         
         var content = "📚 Wikipedia\n\n"
@@ -699,16 +770,22 @@ actor URLContentExtractor {
         return content
     }
     
-    private func extractSubstackContent(url: URL) async throws -> String {
-        var request = URLRequest(url: url)
-        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
-        
-        let (data, response) = try await URLSession.shared.data(for: request)
-        
-        guard let httpResponse = response as? HTTPURLResponse,
-              (200...299).contains(httpResponse.statusCode),
-              let html = String(data: data, encoding: .utf8) else {
-            throw ContentExtractionError.httpError
+    private func extractSubstackContent(url: URL, existingHTML: String? = nil) async throws -> String {
+        let html: String
+        if let existing = existingHTML {
+            html = existing
+        } else {
+            var request = URLRequest(url: url)
+            request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15", forHTTPHeaderField: "User-Agent")
+
+            let (data, response) = try await URLSession.shared.data(for: request)
+
+            guard let httpResponse = response as? HTTPURLResponse,
+                  (200...299).contains(httpResponse.statusCode),
+                  let fetchedHtml = String(data: data, encoding: .utf8) else {
+                throw ContentExtractionError.httpError
+            }
+            html = fetchedHtml
         }
         
         var content = "📰 Substack Article\n\n"
@@ -729,16 +806,22 @@ actor URLContentExtractor {
         return content
     }
     
-    private func extractNotionContent(url: URL) async throws -> String {
-        var request = URLRequest(url: url)
-        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
-        
-        let (data, response) = try await URLSession.shared.data(for: request)
-        
-        guard let httpResponse = response as? HTTPURLResponse,
-              (200...299).contains(httpResponse.statusCode),
-              let html = String(data: data, encoding: .utf8) else {
-            throw ContentExtractionError.httpError
+    private func extractNotionContent(url: URL, existingHTML: String? = nil) async throws -> String {
+        let html: String
+        if let existing = existingHTML {
+            html = existing
+        } else {
+            var request = URLRequest(url: url)
+            request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15", forHTTPHeaderField: "User-Agent")
+
+            let (data, response) = try await URLSession.shared.data(for: request)
+
+            guard let httpResponse = response as? HTTPURLResponse,
+                  (200...299).contains(httpResponse.statusCode),
+                  let fetchedHtml = String(data: data, encoding: .utf8) else {
+                throw ContentExtractionError.httpError
+            }
+            html = fetchedHtml
         }
         
         var content = "📝 Notion Page\n\n"
@@ -751,16 +834,22 @@ actor URLContentExtractor {
         return content
     }
     
-    private func extractGoogleDocsContent(url: URL) async throws -> String {
-        var request = URLRequest(url: url)
-        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
-        
-        let (data, response) = try await URLSession.shared.data(for: request)
-        
-        guard let httpResponse = response as? HTTPURLResponse,
-              (200...299).contains(httpResponse.statusCode),
-              let html = String(data: data, encoding: .utf8) else {
-            throw ContentExtractionError.httpError
+    private func extractGoogleDocsContent(url: URL, existingHTML: String? = nil) async throws -> String {
+        let html: String
+        if let existing = existingHTML {
+            html = existing
+        } else {
+            var request = URLRequest(url: url)
+            request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15", forHTTPHeaderField: "User-Agent")
+
+            let (data, response) = try await URLSession.shared.data(for: request)
+
+            guard let httpResponse = response as? HTTPURLResponse,
+                  (200...299).contains(httpResponse.statusCode),
+                  let fetchedHtml = String(data: data, encoding: .utf8) else {
+                throw ContentExtractionError.httpError
+            }
+            html = fetchedHtml
         }
         
         var content = "📄 Google Docs\n\n"
@@ -776,7 +865,8 @@ actor URLContentExtractor {
     private func extractWebContent(url: URL) async throws -> String {
         // General web content extraction
         var request = URLRequest(url: url)
-        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
+        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15", forHTTPHeaderField: "User-Agent")
+        request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
         request.timeoutInterval = 30.0
         
         let (data, response) = try await URLSession.shared.data(for: request)
@@ -798,7 +888,17 @@ actor URLContentExtractor {
             }
             
             // Use ContentParser to extract main content
-            let mainContent = ContentParser.extractMainContent(from: html)
+            var mainContent = ContentParser.extractMainContent(from: html)
+
+            // Fallback strategies when main extraction fails
+            if mainContent.isEmpty {
+                // Fallback 1: try extracting all <p> tags
+                mainContent = extractParagraphContent(from: html)
+            }
+            if mainContent.isEmpty {
+                // Fallback 2: try JSON-LD structured data
+                mainContent = extractJSONLDContent(from: html)
+            }
             
             // Build comprehensive content
             var content = ""
@@ -818,6 +918,9 @@ actor URLContentExtractor {
                 content = html
             }
             
+            // Apply content quality check
+            content = ensureContentQuality(content, html: html)
+
             return content
         } else if contentType.contains("application/json") || contentType.contains("text/plain") {
             // Plain text or JSON content
@@ -853,12 +956,107 @@ actor URLContentExtractor {
         }
         return nil
     }
+
+    // MARK: - Fallback Content Extraction
+
+    /// Extract content from all <p> tags as a fallback when main extraction fails
+    private func extractParagraphContent(from html: String) -> String {
+        var paragraphs: [String] = []
+        var searchRange = html.startIndex..<html.endIndex
+        let pattern = "<p[^>]*>(.*?)</p>"
+
+        while let range = html.range(of: pattern, options: [.regularExpression, .caseInsensitive], range: searchRange) {
+            let match = String(html[range])
+            let text = match
+                .replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
+                .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+
+            if text.count >= 20 {
+                paragraphs.append(text)
+            }
+
+            searchRange = range.upperBound..<html.endIndex
+        }
+
+        let combined = paragraphs.joined(separator: "\n\n")
+        return combined.count >= 100 ? combined : ""
+    }
+
+    /// Extract content from JSON-LD structured data as a fallback
+    private func extractJSONLDContent(from html: String) -> String {
+        let pattern = "<script[^>]*type=['\"]application/ld\\+json['\"][^>]*>(.*?)</script>"
+        var allContent: [String] = []
+        var searchRange = html.startIndex..<html.endIndex
+
+        while let range = html.range(of: pattern, options: [.regularExpression, .caseInsensitive], range: searchRange) {
+            let jsonTag = String(html[range])
+            // Strip script tags to get raw JSON
+            let jsonString = jsonTag
+                .replacingOccurrences(of: "<script[^>]*>", with: "", options: [.regularExpression, .caseInsensitive])
+                .replacingOccurrences(of: "</script>", with: "", options: .caseInsensitive)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+
+            if let jsonData = jsonString.data(using: .utf8),
+               let json = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any] {
+                // Extract useful fields from JSON-LD
+                var parts: [String] = []
+                if let name = json["name"] as? String { parts.append("Name: \(name)") }
+                if let headline = json["headline"] as? String { parts.append("Headline: \(headline)") }
+                if let description = json["description"] as? String { parts.append(description) }
+                if let articleBody = json["articleBody"] as? String { parts.append(articleBody) }
+                if let text = json["text"] as? String { parts.append(text) }
+
+                if !parts.isEmpty {
+                    allContent.append(parts.joined(separator: "\n\n"))
+                }
+            }
+
+            searchRange = range.upperBound..<html.endIndex
+        }
+
+        return allContent.joined(separator: "\n\n")
+    }
+
+    // MARK: - Content Quality Scoring
+
+    /// Ensure extracted content meets minimum quality thresholds
+    /// If content is below threshold, attempt additional fallback strategies
+    private func ensureContentQuality(_ content: String, html: String) -> String {
+        // Strip whitespace and count meaningful characters
+        let meaningfulText = content
+            .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // Content must have at least 100 chars of meaningful text
+        if meaningfulText.count >= 100 {
+            return content
+        }
+
+        // Content is too short - try additional fallback strategies
+        var enhanced = content
+
+        // Try extracting paragraphs if not already done
+        let paragraphContent = extractParagraphContent(from: html)
+        if !paragraphContent.isEmpty && paragraphContent.count > enhanced.count {
+            enhanced = enhanced.isEmpty ? paragraphContent : enhanced + "\n\n" + paragraphContent
+        }
+
+        // Try JSON-LD if not already done
+        let jsonLDContent = extractJSONLDContent(from: html)
+        if !jsonLDContent.isEmpty && !enhanced.contains(jsonLDContent.prefix(50)) {
+            enhanced = enhanced.isEmpty ? jsonLDContent : enhanced + "\n\n" + jsonLDContent
+        }
+
+        return enhanced
+    }
 }
 
 enum ContentExtractionError: LocalizedError {
     case invalidData
     case httpError
     case parsingError
+    case sourceTooLarge
     case pdfExtractionFailed
     case arxivPdfNotExtractable(suggestedURL: URL)
     
@@ -870,6 +1068,7 @@ enum ContentExtractionError: LocalizedError {
             return "Failed to fetch the content from the URL. Please check your internet connection and try again."
         case .parsingError:
             return "Unable to parse the content. The page structure may be unsupported."
+        case .sourceTooLarge: return "The source exceeds the 48 MB reading limit. Its link is saved."
         case .pdfExtractionFailed:
             return "Unable to extract text from the PDF. The PDF may be encrypted, corrupted, or image-based (scanned)."
         case .arxivPdfNotExtractable(let suggestedURL):

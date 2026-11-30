@@ -69,180 +69,31 @@ class URLExtractionTests: XCTestCase {
             // Extract content
             let contentExtractor = URLContentExtractor.shared
             let result = try await contentExtractor.extractContentWithMetadata(from: url)
-            let content = result.content
-            let metadata = result.metadata
             
-            // Build prompt
-            let prompt = buildExtractionPrompt(url: url, content: content, metadata: metadata.contextString())
-            
-            // Call LLM
-            let response = try await llmManager.generateChatResponse(prompt: prompt, context: nil)
-            
-            // Parse response
-            let extractedMetadata = parseJSONResponse(response) ?? parseTextResponse(response)
+            // Analyze with LLMManager
+            let analysis = try await llmManager.analyzeContent(result.content, metadata: result.metadata)
             
             // Compare with expected
             if let expected = expectedResults[number] {
                 print("   Expected Title: \(expected.title)")
-                print("   Actual Title: \(extractedMetadata.title ?? "N/A")")
+                print("   Actual Title: \(analysis.title)")
                 print("   Expected Tags: \(expected.tags.joined(separator: ", "))")
-                print("   Actual Tags: \(extractedMetadata.tags.joined(separator: ", "))")
-                print("   Actual Category: \(extractedMetadata.category ?? "N/A")")
-                print("   Actual WhatIsIt: \(extractedMetadata.whatIsIt ?? "N/A")")
-                print("   Actual WhyAdvantageous: \(extractedMetadata.whyAdvantageous ?? "N/A")")
+                print("   Actual Tags: \(analysis.tags.joined(separator: ", "))")
+                print("   Actual Category: \(analysis.category ?? "N/A")")
+                print("   Actual WhatIsIt: \(analysis.whatIsIt ?? "N/A")")
+                print("   Actual WhyAdvantageous: \(analysis.whyAdvantageous ?? "N/A")")
                 
                 // Check title match
-                if let actualTitle = extractedMetadata.title {
-                    XCTAssertTrue(actualTitle.lowercased().contains(expected.title.lowercased()) || expected.title.lowercased().contains(actualTitle.lowercased()),
-                                "Title mismatch for URL \(number)")
-                }
+                let actualTitle = analysis.title
+                XCTAssertTrue(actualTitle.lowercased().contains(expected.title.lowercased()) || expected.title.lowercased().contains(actualTitle.lowercased()),
+                            "Title mismatch for URL \(number)")
                 
                 // Check tags (at least 3 should match)
                 let expectedTagsSet = Set(expected.tags.map { $0.lowercased() })
-                let actualTagsSet = Set(extractedMetadata.tags.map { $0.lowercased() })
+                let actualTagsSet = Set(analysis.tags.map { $0.lowercased() })
                 let commonTags = expectedTagsSet.intersection(actualTagsSet)
                 XCTAssertGreaterThanOrEqual(commonTags.count, 3, "Not enough tag matches for URL \(number)")
             }
         }
     }
-    
-    private func buildExtractionPrompt(url: URL, content: String, metadata: String?) -> String {
-        var prompt = """
-        Extract metadata from this URL. Return ONLY valid JSON, no other text.
-        
-        URL: \(url.absoluteString)
-        
-        Instructions:
-        1. Title: Exact project/paper/repo name
-        2. Summary: Concise summary (2-3 sentences)
-        3. What Is It: Short definition (e.g., "A Python library for...", "A research paper about...")
-        4. Why It Is Useful: Specific benefits/value proposition
-        5. Category: Choose one (Research Paper, Code Repository, Article, Tool, Documentation, Other)
-        6. Tags: 3-8 relevant keywords
-        
-        Required JSON format (return ONLY this):
-        {
-          "title": "exact title",
-          "summary": "concise summary",
-          "whatIsIt": "short definition",
-          "whyAdvantageous": "specific benefits",
-          "category": "Category Name",
-          "tags": ["tag1", "tag2"]
-        }
-        
-        """
-        
-        if let metadata = metadata, !metadata.isEmpty {
-            prompt += "Metadata:\n\(metadata)\n\n"
-        }
-        
-        let maxContentLength = 3000
-        let contentToInclude: String
-        if content.count > maxContentLength {
-            let beginning = String(content.prefix(maxContentLength * 2 / 3))
-            let end = String(content.suffix(maxContentLength / 3))
-            contentToInclude = "\(beginning)\n\n[... truncated ...]\n\n\(end)"
-        } else {
-            contentToInclude = content
-        }
-        
-        prompt += "Content:\n\(contentToInclude)\n\n"
-        prompt += "Return JSON only:"
-        
-        return prompt
-    }
-    
-    private func parseJSONResponse(_ response: String) -> (title: String?, summary: String?, tags: [String], category: String?, whatIsIt: String?, whyAdvantageous: String?)? {
-        var jsonString = response.trimmingCharacters(in: .whitespacesAndNewlines)
-        
-        if jsonString.hasPrefix("```json") {
-            jsonString = String(jsonString.dropFirst(7))
-        } else if jsonString.hasPrefix("```") {
-            jsonString = String(jsonString.dropFirst(3))
-        }
-        
-        if jsonString.hasSuffix("```") {
-            jsonString = String(jsonString.dropLast(3))
-        }
-        
-        jsonString = jsonString.trimmingCharacters(in: .whitespacesAndNewlines)
-        
-        if let jsonStart = jsonString.range(of: "{"),
-           let jsonEnd = jsonString.range(of: "}", options: .backwards) {
-            let jsonRange = jsonStart.lowerBound..<jsonEnd.upperBound
-            jsonString = String(jsonString[jsonRange])
-        }
-        
-        guard let data = jsonString.data(using: .utf8) else {
-            return nil
-        }
-        
-        do {
-            let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-            let title = json?["title"] as? String
-            let summary = (json?["summary"] as? String) ?? (json?["description"] as? String)
-            let tags = json?["tags"] as? [String] ?? []
-            let category = json?["category"] as? String
-            let whatIsIt = json?["whatIsIt"] as? String
-            let whyAdvantageous = json?["whyAdvantageous"] as? String
-            
-            return (title, summary, tags, category, whatIsIt, whyAdvantageous)
-        } catch {
-            return nil
-        }
-    }
-    
-    private func parseTextResponse(_ response: String) -> (title: String?, summary: String?, tags: [String], category: String?, whatIsIt: String?, whyAdvantageous: String?) {
-        var title: String? = nil
-        var summary: String? = nil
-        var tags: [String] = []
-        var category: String? = nil
-        var whatIsIt: String? = nil
-        var whyAdvantageous: String? = nil
-        
-        let lines = response.components(separatedBy: .newlines)
-        
-        for line in lines {
-            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-            if trimmed.isEmpty { continue }
-            
-            let lower = trimmed.lowercased()
-            
-            if title == nil && (lower.hasPrefix("title:") || lower.hasPrefix("1. title:")) {
-                title = getValue(from: trimmed, prefix: "title:")
-            }
-            
-            if summary == nil && (lower.hasPrefix("summary:") || lower.hasPrefix("2. summary:")) {
-                summary = getValue(from: trimmed, prefix: "summary:")
-            }
-            
-            if whatIsIt == nil && (lower.hasPrefix("what is it:") || lower.hasPrefix("3. what is it:")) {
-                whatIsIt = getValue(from: trimmed, prefix: "what is it:")
-            }
-            
-            if whyAdvantageous == nil && (lower.hasPrefix("why it is useful:") || lower.hasPrefix("4. why it is useful:")) {
-                whyAdvantageous = getValue(from: trimmed, prefix: "why it is useful:")
-            }
-            
-            if category == nil && (lower.hasPrefix("category:") || lower.hasPrefix("5. category:")) {
-                category = getValue(from: trimmed, prefix: "category:")
-            }
-            
-            if lower.hasPrefix("tags:") || lower.hasPrefix("6. tags:") {
-                let tagsString = getValue(from: trimmed, prefix: "tags:") ?? ""
-                tags = tagsString.components(separatedBy: ",")
-                    .map { $0.trimmingCharacters(in: .whitespaces) }
-                    .filter { !$0.isEmpty }
-            }
-        }
-        
-        return (title, summary, tags, category, whatIsIt, whyAdvantageous)
-    }
-    
-    private func getValue(from line: String, prefix: String) -> String? {
-        if let range = line.range(of: prefix, options: .caseInsensitive) {
-            return String(line[range.upperBound...]).trimmingCharacters(in: .whitespaces)
-        }
-        return nil
-    }
-
+}

@@ -11,12 +11,18 @@ class ReleaseService: ObservableObject {
     private let releaseRepository = ReleaseRepository.shared
     private let noteRepository = NoteRepository.shared
     
-    private init() {
-        Task {
-            await loadReleases()
+    @Published var storageIssue: String?
+    private init() {}
+
+    func restorePublished() async {
+        guard let markdown = try? await RepositoryManager.shared.pullReleases(), !markdown.isEmpty else { return }
+        let imported = await releaseRepository.parseMarkdownReleases(markdown)
+        for release in imported where !releases.contains(where: { $0.id == release.id || ($0.title == release.title && Calendar.current.isDate($0.date, inSameDayAs: release.date)) }) {
+            do { try await releaseRepository.save(release) } catch { storageIssue = error.localizedDescription; break }
         }
+        await loadReleases()
     }
-    
+
     /// Load all releases from local storage
     func loadReleases() async {
         isLoading = true
@@ -64,8 +70,8 @@ class ReleaseService: ObservableObject {
             isApproved: false
         )
         
-        releases.insert(release, at: 0)
-        await releaseRepository.save(release)
+        do { try await releaseRepository.save(release); releases.insert(release, at: 0) }
+        catch { storageIssue = error.localizedDescription; return }
     }
     
     /// Update a release draft
@@ -76,8 +82,8 @@ class ReleaseService: ObservableObject {
         updatedRelease.linkedInDraft = linkedInDraft
         updatedRelease.title = title
         
-        releases[index] = updatedRelease
-        await releaseRepository.save(updatedRelease)
+        do { try await releaseRepository.save(updatedRelease); releases[index] = updatedRelease }
+        catch { storageIssue = error.localizedDescription; return }
     }
     
     /// Approve a release and save it
@@ -87,8 +93,8 @@ class ReleaseService: ObservableObject {
         var updatedRelease = releases[index]
         updatedRelease.approve(with: approvedText)
         
-        releases[index] = updatedRelease
-        await releaseRepository.save(updatedRelease)
+        do { try await releaseRepository.save(updatedRelease); releases[index] = updatedRelease }
+        catch { storageIssue = error.localizedDescription; return }
         
         // Update last release date
         lastReleaseDate = updatedRelease.date
@@ -96,8 +102,8 @@ class ReleaseService: ObservableObject {
     
     /// Delete a release
     func deleteRelease(id: UUID) async {
-        releases.removeAll { $0.id == id }
-        await releaseRepository.delete(id: id)
+        do { try await releaseRepository.delete(id: id); releases.removeAll { $0.id == id } }
+        catch { storageIssue = error.localizedDescription }
     }
     
     /// Get a specific release by ID

@@ -1,0 +1,33 @@
+name: Weekly research review
+on:
+  schedule:
+    - cron: '41 8 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: research-wiki
+  cancel-in-progress: false
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - name: Review the past seven days
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -eu
+          python3 scripts/weekly_review.py
+          test -d weekly_reviews || exit 0
+          git add -- weekly_reviews/
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "Publish weekly research review"
+          git pull --rebase origin "$BRANCH"
+          git push origin "HEAD:refs/heads/$BRANCH"

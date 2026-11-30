@@ -1,245 +1,118 @@
 name: NotesApp
 options:
   bundleIdPrefix: com.piotrlaczkowski
-  deploymentTarget:
-    iOS: 17.0
-    macOS: 14.0
-  developmentLanguage: en
-  xcodeVersion: "15.0"
+  deploymentTarget: {iOS: "17.0", macOS: "14.0"}
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MARKETING_VERSION: "1.1"
+    CURRENT_PROJECT_VERSION: "2"
+    CODE_SIGN_STYLE: Automatic
 
-packages: {}
+targetTemplates:
+  App:
+    type: application
+    sources:
+      - path: NotesApp
+        excludes: ["**/*.plist", "**/NotesDataModel.xcdatamodeld"]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.piotrlaczkowski.NotesApp
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_PREVIEWS: YES
+  Share:
+    type: app-extension
+    sources:
+      - ShareExtension/ShareViewController.swift
+      - NotesApp/Services/Knowledge/CaptureInbox.swift
+    settings:
+      base:
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+        CODE_SIGN_ENTITLEMENTS: ShareExtension/ShareExtension.entitlements
 
 targets:
   NotesApp:
-    type: application
+    templates: [App]
     platform: iOS
-    deploymentTarget: "17.0"
     dependencies:
       - target: ShareExtension
-        embed: true
-    sources:
-      - path: NotesApp
-        excludes:
-          - "**/*.plist"
-          - "**/NotesDataModel.xcdatamodeld"
     info:
       path: NotesApp/Info.plist
-      generate: false
       properties:
-        CFBundleShortVersionString: "1.0"
-        CFBundleVersion: "1"
         CFBundleDisplayName: NotesApp
-        UIStatusBarHidden: false
-        UIViewControllerBasedStatusBarAppearance: true
-        UIRequiresFullScreen: true
-        CFBundleURLTypes:
-          - CFBundleURLSchemes:
-              - notesapp
-            CFBundleURLName: com.piotrlaczkowski.NotesApp
-        UISupportedInterfaceOrientations:
-          - UIInterfaceOrientationPortrait
-          - UIInterfaceOrientationLandscapeLeft
-          - UIInterfaceOrientationLandscapeRight
-        UISupportedInterfaceOrientations~ipad:
-          - UIInterfaceOrientationPortrait
-          - UIInterfaceOrientationPortraitUpsideDown
-          - UIInterfaceOrientationLandscapeLeft
-          - UIInterfaceOrientationLandscapeRight
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CFBundleURLTypes: [{CFBundleURLSchemes: [notesapp], CFBundleURLName: com.piotrlaczkowski.NotesApp}]
         UILaunchScreen: {}
+        UIApplicationSceneManifest: {UIApplicationSupportsMultipleScenes: false}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.piotrlaczkowski.NotesApp
-        SWIFT_VERSION: "5.9"
-        SWIFT_OPTIMIZATION_LEVEL: "-Onone"
-        CODE_SIGN_STYLE: Automatic
-        CODE_SIGNING_REQUIRED: YES
-        CODE_SIGNING_ALLOWED: YES
-        CODE_SIGN_ALLOW_ENTITLEMENTS_MODIFICATION: YES
-        INFOPLIST_FILE: NotesApp/Info.plist
-        ENABLE_PREVIEWS: true
-        SUPPORTS_MACCATALYST: false
-        TARGETED_DEVICE_FAMILY: "1"
-    frameworks:
-      - PDFKit
-    entitlements:
-      path: NotesApp.entitlements
-      properties:
-        com.apple.security.application-groups:
-          - group.com.piotrlaczkowski.NotesApp
-        com.apple.security.app-sandbox: true
-        com.apple.security.network.client: true
-        keychain-access-groups:
-          - $(AppIdentifierPrefix)com.piotrlaczkowski.NotesApp
-
+        CODE_SIGN_ENTITLEMENTS: NotesApp.entitlements
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: NO
   NotesAppMac:
-    type: application
+    templates: [App]
     platform: macOS
-    deploymentTarget: "14.0"
-    preBuildScripts:
-      - name: "Remove ShareExtension artifacts"
-        script: |
-          # Remove any ShareExtension.appex from build products
-          echo "Checking for ShareExtension artifacts..."
-          if [ -d "${BUILT_PRODUCTS_DIR}/ShareExtension.appex" ]; then
-            rm -rf "${BUILT_PRODUCTS_DIR}/ShareExtension.appex"
-            echo "✓ Removed ShareExtension.appex from build products"
-          fi
-          # Also check in the app bundle
-          if [ -d "${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/ShareExtension.appex" ]; then
-            rm -rf "${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/ShareExtension.appex"
-            echo "✓ Removed ShareExtension.appex from app bundle"
-          fi
-          # Check in DerivedData
-          if [ -n "${DERIVED_DATA_DIR}" ] && [ -d "${DERIVED_DATA_DIR}" ]; then
-            find "${DERIVED_DATA_DIR}" -name "ShareExtension.appex" -type d -exec rm -rf {} + 2>/dev/null || true
-          fi
-          echo "ShareExtension cleanup complete"
-        shell: /bin/sh
-    postBuildScripts:
-      - name: "Final ShareExtension cleanup"
-        script: |
-          # Final check after build
-          if [ -d "${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/ShareExtension.appex" ]; then
-            rm -rf "${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/ShareExtension.appex"
-            echo "✓ Post-build: Removed ShareExtension.appex from app bundle"
-          fi
-        shell: /bin/sh
-    sources:
-      - path: NotesApp
-        excludes:
-          - "**/*.plist"
-          - "**/NotesDataModel.xcdatamodeld"
+    dependencies:
+      - target: ShareExtensionMac
     info:
-      path: NotesApp/Info.plist
+      path: NotesApp/Mac-Info.plist
       properties:
-        CFBundleShortVersionString: "1.0"
-        CFBundleVersion: "1"
         CFBundleDisplayName: NotesApp
-        CFBundleURLTypes:
-          - CFBundleURLSchemes:
-              - notesapp
-            CFBundleURLName: com.piotrlaczkowski.NotesApp
-        LSMinimumSystemVersion: "14.0"
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CFBundleURLTypes: [{CFBundleURLSchemes: [notesapp], CFBundleURLName: com.piotrlaczkowski.NotesApp}]
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Research capture
+            CFBundleTypeRole: Viewer
+            LSItemContentTypes: [com.piotrlaczkowski.notesapp.capture]
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: com.piotrlaczkowski.notesapp.capture
+            UTTypeConformsTo: [public.json]
+            UTTypeTagSpecification: {public.filename-extension: [notesappcapture]}
+        LSApplicationCategoryType: public.app-category.productivity
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.piotrlaczkowski.NotesApp
-        SWIFT_VERSION: "5.9"
-        SWIFT_OPTIMIZATION_LEVEL: "-Onone"
-        DEVELOPMENT_TEAM: ""
-        CODE_SIGN_IDENTITY: ""
-        CODE_SIGN_STYLE: Manual
-        CODE_SIGNING_REQUIRED: NO
-        CODE_SIGNING_ALLOWED: NO
-        INFOPLIST_FILE: NotesApp/Info.plist
-        ENABLE_PREVIEWS: true
-        MACOSX_DEPLOYMENT_TARGET: "14.0"
-        EMBEDDED_CONTENT_CONTAINS_SWIFT: NO
-        ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES: NO
-        SUPPORTED_PLATFORMS: macosx
-        "EXCLUDED_SOURCE_FILE_NAMES[sdk=macosx*]": ShareExtension
-        "OTHER_LDFLAGS[sdk=macosx*]": -Wl,-dead_strip
-    frameworks:
-      - PDFKit
-    entitlements:
-      path: NotesApp.entitlements
-      properties:
-        com.apple.security.application-groups:
-          - group.com.piotrlaczkowski.NotesApp
-        com.apple.security.app-sandbox: true
-        com.apple.security.network.client: true
-
+        ENABLE_APP_SANDBOX: NO
+        CODE_SIGN_IDENTITY: "-"
   ShareExtension:
-    type: app-extension
+    templates: [Share]
     platform: iOS
-    sources:
-      - path: ShareExtension
-      - path: NotesApp/Models
-        excludes:
-          - "**/Release.swift"
-      - path: NotesApp/Services/ContentExtractor
-      - path: NotesApp/Services/LLMEngine
-        excludes:
-          - "**/RAGRelevanceDetector.swift"
-          - "**/RAGService.swift"
-      - path: NotesApp/Services/StorageService
-        excludes:
-          - "**/NotesDataModel.xcdatamodeld"
-          - "**/ReleaseService"
-          - "**/ReleaseRepository.swift"
-      - path: NotesApp/Utilities
-      - path: NotesApp/Views/Components
-    info:
-      path: ShareExtension/Info.plist
-      properties:
-        CFBundleShortVersionString: "1.0"
-        CFBundleVersion: "1"
-        CFBundleDisplayName: Share to NotesApp
-        NSExtension:
-          NSExtensionPointIdentifier: com.apple.share-services
-          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
-          NSExtensionAttributes:
-            NSExtensionActivationRule:
-              NSExtensionActivationSupportsWebURLWithMaxCount: 1
-              NSExtensionActivationSupportsWebPageWithMaxCount: 1
-              NSExtensionActivationSupportsText: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.piotrlaczkowski.NotesApp.ShareExtension
-        SWIFT_VERSION: "5.9"
         INFOPLIST_FILE: ShareExtension/Info.plist
-        CODE_SIGN_STYLE: Automatic
-        CODE_SIGNING_REQUIRED: YES
-        CODE_SIGNING_ALLOWED: YES
-        ENABLE_PREVIEWS: true
-        SUPPORTED_PLATFORMS: iphoneos iphonesimulator
-        "ONLY_ACTIVE_ARCH[config=Debug][sdk=iphonesimulator*]": YES
-        "SUPPORTED_PLATFORMS[sdk=macosx*]": ""
-        SKIP_INSTALL: YES
-        "VALID_ARCHS[sdk=macosx*]": ""
-        "ARCHS[sdk=macosx*]": ""
-        "EXCLUDED_ARCHS[sdk=macosx*]": arm64 x86_64
-        "ONLY_ACTIVE_ARCH[sdk=macosx*]": NO
-        "EXECUTABLE_EXTENSION[sdk=macosx*]": ""
-        "PRODUCT_NAME[sdk=macosx*]": ""
-        "SKIP_INSTALL[sdk=macosx*]": YES
-        "GENERATE_INFOPLIST_FILE[sdk=macosx*]": NO
-        "INFOPLIST_FILE[sdk=macosx*]": ""
-        "CODE_SIGNING_ALLOWED[sdk=macosx*]": NO
-        "CODE_SIGNING_REQUIRED[sdk=macosx*]": NO
-    frameworks:
-      - PDFKit
-    entitlements:
-      path: ShareExtension/ShareExtension.entitlements
-      properties:
-        com.apple.security.application-groups:
-          - group.com.piotrlaczkowski.NotesApp
-        com.apple.security.app-sandbox: true
-        com.apple.security.network.client: true
-        keychain-access-groups:
-          - $(AppIdentifierPrefix)com.piotrlaczkowski.NotesApp.ShareExtension
+  ShareExtensionMac:
+    templates: [Share]
+    platform: macOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.piotrlaczkowski.NotesApp.ShareExtensionMac
+        INFOPLIST_FILE: ShareExtension/Info.plist
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_ENTITLEMENTS: ShareExtension/Mac.entitlements
+
+  AppUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [AppUITests]
+    dependencies: [{target: NotesApp}]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.piotrlaczkowski.NotesApp.UITests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: NotesApp
 
 schemes:
   NotesApp:
-    build:
-      targets:
-        ShareExtension: []
-        NotesApp: [ShareExtension]
-    run:
-      config: Debug
-    archive:
-      config: Release
-  
+    build: {targets: {NotesApp: all}}
+    test: {targets: [AppUITests]}
+    run: {config: Debug}
+    archive: {config: Release}
   NotesAppMac:
-    build:
-      targets:
-        NotesAppMac: [run, test, profile, analyze, archive]
-      parallelizeBuild: true
-      buildImplicitDependencies: false
-      preActions: []
-      postActions: []
-    run:
-      config: Debug
-    archive:
-      config: Release
-
-
+    build: {targets: {NotesAppMac: all}}
+    run: {config: Debug}
+    archive: {config: Release}

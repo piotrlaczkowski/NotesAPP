@@ -153,3 +153,7 @@ Temporary Items
 !generate_project.sh
 !setup_xcode_project.sh
 !CLEAN_XCODE_CACHE.sh
+
+!NotesApp/Assets.xcassets/**/Contents.json
+!NotesApp/Assets.xcassets/Contents.json
+__pycache__/

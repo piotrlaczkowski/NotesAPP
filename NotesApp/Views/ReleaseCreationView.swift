@@ -538,7 +538,7 @@ class ReleaseCreationViewModel: ObservableObject {
                     markdown += "---\n\n"
                 }
                 
-                try? await repositoryManager.commitReleases(markdown)
+                try await repositoryManager.commitReleases(markdown)
             }
             
             // Reload releases in service to ensure list is updated and sorted

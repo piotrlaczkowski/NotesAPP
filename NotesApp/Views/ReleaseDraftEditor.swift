@@ -287,8 +287,8 @@ struct MarkdownPreviewView: View {
 }
 
 #Preview {
-    @State var draftText = "This is a sample LinkedIn post about recent findings..."
-    @State var releaseTitle = "Weekly Release - Week 1"
+    @Previewable @State var draftText = "This is a sample LinkedIn post about recent findings..."
+    @Previewable @State var releaseTitle = "Weekly Release - Week 1"
     
     return ReleaseDraftEditor(draftText: $draftText, releaseTitle: $releaseTitle)
 }

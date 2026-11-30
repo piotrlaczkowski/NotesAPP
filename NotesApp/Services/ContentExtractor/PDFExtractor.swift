@@ -14,6 +14,7 @@ struct PDFExtractor {
             if let page = pdfDocument.page(at: pageIndex),
                let pageText = page.string {
                 fullText += pageText + "\n\n"
+                if fullText.utf8.count >= 720_000 || fullText.count >= 180_000 { break }
             }
         }
         

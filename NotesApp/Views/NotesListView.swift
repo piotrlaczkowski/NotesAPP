@@ -32,7 +32,7 @@ struct NoteRowView: View {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 6) {
                     if let category = note.category {
-                        CategoryBadge(category: category)
+                        LocalCategoryBadge(category: category)
                     }
                     
                     Text(note.title)
@@ -43,7 +43,7 @@ struct NoteRowView: View {
                 
                 Spacer()
                 
-                SyncStatusBadge(status: note.syncStatus)
+                LocalSyncStatusBadge(status: note.syncStatus)
             }
             
             Text(note.summary)
@@ -89,7 +89,7 @@ struct NoteRowView: View {
 }
 
 // MARK: - Supporting Views
-private struct CategoryBadge: View {
+private struct LocalCategoryBadge: View {
     let category: String
     
     var body: some View {
@@ -135,7 +135,7 @@ private struct CategoryBadge: View {
     }
 }
 
-private struct SyncStatusBadge: View {
+private struct LocalSyncStatusBadge: View {
     let status: SyncStatus
     
     var body: some View {

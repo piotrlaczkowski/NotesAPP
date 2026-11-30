@@ -8,7 +8,7 @@ class GeminiService: LLMService {
         return !apiKey.isEmpty
     }
     
-    init(apiKey: String, modelName: String = "gemini-1.5-flash") {
+    init(apiKey: String, modelName: String = "gemini-flash-latest") {
         self.apiKey = apiKey
         self.modelName = modelName
     }
@@ -25,7 +25,7 @@ class GeminiService: LLMService {
         \(content.prefix(10000))
         
         Metadata:
-        \(metadata?.description ?? "None")
+        \(metadata?.contextString() ?? "None")
         
         Return the result as a valid JSON object with the following keys:
         - title: A concise and descriptive title
@@ -33,9 +33,10 @@ class GeminiService: LLMService {
         - tags: A list of relevant tags (max 5)
         - category: The most appropriate category from: Research Paper, Code Repository, Tutorial, Article, Documentation, News, Video, Podcast, Book, General
         - whatIsIt: A brief description of what this content represents
-        - whyAdvantageous: Why this content is useful or advantageous
+        - whyAdvantageous: Explain the practical benefits, use cases, and why this content is valuable. Focus on how it can be applied or what problem it solves.
+
+        IMPORTANT: Return ONLY the raw JSON object. Do not wrap it in markdown code blocks (like ```json). Do not include any other text.
         
-        JSON:
         """
         
         let response = try await generateContent(prompt: prompt)
@@ -99,12 +100,13 @@ class GeminiService: LLMService {
     // MARK: - Private Helpers
     
     private func generateContent(prompt: String) async throws -> String {
-        let urlString = "https://generativelanguage.googleapis.com/v1beta/models/\(modelName):generateContent?key=\(apiKey)"
+        let urlString = "https://generativelanguage.googleapis.com/v1beta/models/\(modelName):generateContent"
         guard let url = URL(string: urlString) else {
             throw LLMError(message: "Invalid URL")
         }
         
         var request = URLRequest(url: url)
+        request.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
         request.httpMethod = "POST"
         request.addValue("application/json", forHTTPHeaderField: "Content-Type")
         

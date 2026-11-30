@@ -581,11 +581,11 @@ class ChatViewModel: ObservableObject {
         errorMessage = nil
         
         // Check if RAG will be used
-        let willUseRAG = await ragService.willUseRAG(for: query)
+        let _ = await ragService.willUseRAG(for: query)
         let sourceNotes = await ragService.getSourceNotes(for: query, maxNotes: 5)
         
         // Create streaming message with unique ID
-        var streamingMessage = ChatMessage(
+        let streamingMessage = ChatMessage(
             content: "",
             isUser: false,
             timestamp: Date(),

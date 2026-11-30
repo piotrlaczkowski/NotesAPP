@@ -25,7 +25,7 @@ class SettingsStatusViewModel: ObservableObject {
     func refreshLLMStatus() async {
         // Check Gemini first
         let useGemini = UserDefaults.standard.bool(forKey: "useGemini")
-        let geminiKey = UserDefaults.standard.string(forKey: "geminiApiKey") ?? ""
+        let geminiKey = KeychainHelper.geminiKey
         
         if useGemini && !geminiKey.isEmpty {
             llmStatus = .working

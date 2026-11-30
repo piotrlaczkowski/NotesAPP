@@ -1,64 +1,35 @@
-# NotesApp - On-Device LLM Content Classifier
+# NotesApp
 
-A modern iOS and macOS application for classifying and managing web content using on-device LLM models with GitHub sync.
+A personal research library for macOS and iPhone. Share a paper, post, repository, or selected text into NotesApp. The link or note saves immediately. When the source is readable, NotesApp extracts text and metadata. Optional Gemini briefs explain the main contribution, evidence, applications and reasons to revisit it.
 
-## Features
+**[Browse the live research wiki](https://github.com/piotrlaczkowski/LibrarianAPP/blob/main/wiki/library/index.md)** · **[Library workflows](https://github.com/piotrlaczkowski/LibrarianAPP/actions)**
 
-- Share links from Safari or other apps
-- Automatic content analysis using on-device LLMs (Liquid AI LFM2 models)
-- Review and edit classifications before saving
-- Sync notes to GitHub repository
-- Offline-first architecture with automatic sync
-- Full-text search and browsing
-- Modern SwiftUI design with smooth animations
+## Everyday use
 
-## Requirements
+- Choose **NotesApp** in an iPhone share sheet or **Save to NotesApp** in the Mac share menu. On iPhone, open NotesApp to import queued shares. On Mac, the extension hands the capture to the app in the background. **Capture** also accepts a web link with an annotation or a standalone note.
+- Search titles, source text, contributions and tags from **Library**. Open a source to see its brief, original link and related reading. Select a topic chip to explore the graph. Use **Research** to rank evidence, generate a cited answer with Gemini, and save that answer back into the library.
+- On Mac, **⌘N** captures a source, **⌘F** searches, **⌘2** opens the topic graph and **⌘3** opens research. Archived sources can be restored from **Library → Library options → Show archive**.
 
-- iOS 17.0+ / macOS 14.0+
-- Xcode 15.0+
-- Swift 5.9+
+## GitHub and Gemini
 
-## Setup
+The default library is **piotrlaczkowski/LibrarianAPP**, a public repository. Captures synced there are public. To use another library, change the owner, repository and branch in **Settings**. Public sources can be restored without signing in. To back up changes, save a fine-grained GitHub token with **Contents → Read and write** for the selected repository on each device. The device keeps pending changes across relaunches. Concurrent edits offer **Keep both versions** in the source reader.
 
-1. Open `NotesApp.xcodeproj` in Xcode
-2. Configure your development team and bundle identifier
-3. Add required entitlements:
-   - App Groups (for Share Extension)
-   - Keychain Sharing
-   - Network Access
+Enable **Use Gemini on this device** and save a Gemini API key to generate briefs and cited answers. Credentials live in Keychain. Source reading, searching and topic browsing work without a key. The app reads up to 180,000 characters from a source and records a link even when the page requires sign-in or a connection.
 
-## LLM Integration
+The data repository stores Markdown in `notes/`. New captures use stable UUID filenames. Existing captures keep their original paths. The library workflow compiles source pages, topic pages, backlinks, an index and an ingestion log in `wiki/library/`. Git blob hashes tie generated briefs to their exact input revision. A push updates the wiki and a daily run enriches up to 12 sources. The Monday review links related findings to the sources behind them. Set **GEMINI_API_KEY** in the data repository’s Actions secrets for LLM enrichment. The optional **GEMINI_MODEL** variable selects the model. The default is `gemini-flash-latest`.
 
-The app is designed to work with Liquid AI's LFM2 models:
-- LFM2-350M
-- LFM2-700M
-- LFM2-1.2B
+To install the same automation in a different data repository, copy [the two workflows](library-workflows/) to its `.github/workflows/` and [build_wiki.py](scripts/build_wiki.py) and [weekly_review.py](scripts/weekly_review.py) to its `scripts/` directory on the default branch. The workflows only write generated wiki pages and weekly reviews.
 
-Model integration requires:
-1. MLC-LLM Swift framework or llama.cpp Swift bindings
-2. GGUF format model files
-3. Model download and loading implementation
+## Install on your Mac
 
-## GitHub Setup
+Requires macOS 14+, Xcode with the macOS and iOS SDKs, and XcodeGen. Run `make install-mac` and open **/Applications/NotesAppMac.app**. The installer copies an existing Documents library into Application Support and backs up the previous app and data. For an existing library installed from a ZIP, use **Settings → Import a notes.json backup** to restore missing notes from the older Documents/Notes folder.
 
-1. Create a GitHub Personal Access Token with `repo` scope
-2. Configure repository settings in the app
-3. The app will create a `notes/` directory in your repository
+Mac data is stored in `~/Library/Application Support/NotesApp/Notes/`. The current library and its last known good version are separate files. The app opens local data first and checks the network in the background. A malformed library is preserved for recovery.
 
-## Project Structure
+## Install on iPhone
 
-See the plan document for detailed architecture and implementation details.
+Run `xcodegen generate`, open `NotesApp.xcodeproj`, select your Apple development team for **NotesApp** and **ShareExtension**, and enable the same App Group (`group.com.piotrlaczkowski.NotesApp`) on both. Choose your connected iPhone and run the **NotesApp** scheme. For long-term installation, archive with a paid Apple Developer team and distribute through the App Store. A free Personal Team development profile expires after seven days. Synced library data is recoverable from GitHub after reinstalling. Captures awaiting backup live on the device until they sync. [Apple membership comparison](https://developer.apple.com/support/compare-memberships/)
 
-## Development Status
+## Build and verification
 
-This is an initial implementation. Key areas needing completion:
-- Actual MLC-LLM integration (currently placeholder)
-- HTML content parsing (SwiftSoup integration)
-- PDF text extraction
-- Complete GitHub OAuth flow
-- Core Data persistence layer
-
-## License
-
-MIT
-
+`make test` runs the persistence, sync, graph and wiki regression tests. `make build` builds both native apps. The source repository CI builds the Mac release plus the iOS simulator and device targets. Version tags attach the verified Mac ZIP to a GitHub Release. Local Mac builds are ad hoc signed. App Store and Developer ID distribution require the corresponding Apple signing credentials.

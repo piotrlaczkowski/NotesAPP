@@ -11,7 +11,8 @@ protocol LLMService {
     var isModelLoaded: Bool { get }
 }
 
-struct LLMError: Error {
+struct LLMError: LocalizedError {
+    var errorDescription: String? { message }
     let message: String
 }
 

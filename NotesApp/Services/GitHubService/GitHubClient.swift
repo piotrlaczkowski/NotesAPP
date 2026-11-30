@@ -1,206 +1,118 @@
 import Foundation
+import CryptoKit
 
-actor GitHubClient {
-    static let shared = GitHubClient()
-    
-    private let auth = GitHubAuth.shared
-    private let baseURL = "https://api.github.com"
-    
-    private init() {}
-    
-    /// Initialize an empty repository by creating an initial commit
-    /// This ensures the main branch exists
-    func initializeEmptyRepository(owner: String, repo: String, branch: String = "main") async throws {
-        // Try to create a .gitkeep file to initialize the repo
-        let initContent = "# Notes Repository\n\nInitialized by NotesApp\n".data(using: .utf8)!.base64EncodedString()
-        
-        let url = URL(string: "\(baseURL)/repos/\(owner)/\(repo)/contents/.gitkeep")!
-        var request = URLRequest(url: url)
-        request.httpMethod = "PUT"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        
-        if let authHeader = auth.getAuthHeader() {
-            request.setValue(authHeader, forHTTPHeaderField: "Authorization")
-        }
-        
-        let body: [String: Any] = [
-            "message": "Initialize repository",
-            "content": initContent,
-            "branch": branch
-        ]
-        
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        
-        let (_, response) = try await URLSession.shared.data(for: request)
-        
-        guard let httpResponse = response as? HTTPURLResponse,
-              (200...299).contains(httpResponse.statusCode) else {
-            throw GitHubError.apiError("Failed to initialize repository")
-        }
-    }
-    
-    func createOrUpdateFile(path: String, content: String, message: String, owner: String, repo: String, branch: String = "main") async throws {
-        // Get SHA of existing file if it exists
-        let sha = try? await getFileSHA(path: path, owner: owner, repo: repo, branch: branch)
-        
-        let url = URL(string: "\(baseURL)/repos/\(owner)/\(repo)/contents/\(path)")!
-        var request = URLRequest(url: url)
-        request.httpMethod = "PUT"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        
-        if let authHeader = auth.getAuthHeader() {
-            request.setValue(authHeader, forHTTPHeaderField: "Authorization")
-        }
-        
-        // Content should already be base64-encoded
-        var body: [String: Any] = [
-            "message": message,
-            "content": content,
-            "branch": branch
-        ]
-        
-        if let sha = sha {
-            body["sha"] = sha
-        }
-        
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        
-        let (_, response) = try await URLSession.shared.data(for: request)
-        
-        guard let httpResponse = response as? HTTPURLResponse,
-              (200...299).contains(httpResponse.statusCode) else {
-            throw GitHubError.apiError("Failed to create/update file")
-        }
-    }
-    
-    func getFile(path: String, owner: String, repo: String, branch: String = "main") async throws -> String {
-        let url = URL(string: "\(baseURL)/repos/\(owner)/\(repo)/contents/\(path)?ref=\(branch)")!
-        var request = URLRequest(url: url)
-        
-        if let authHeader = auth.getAuthHeader() {
-            request.setValue(authHeader, forHTTPHeaderField: "Authorization")
-        }
-        
-        let (data, response) = try await URLSession.shared.data(for: request)
-        
-        guard let httpResponse = response as? HTTPURLResponse,
-              (200...299).contains(httpResponse.statusCode) else {
-            throw GitHubError.apiError("Failed to get file")
-        }
-        
-        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let content = json["content"] as? String,
-              let decoded = Data(base64Encoded: content, options: .ignoreUnknownCharacters),
-              let text = String(data: decoded, encoding: .utf8) else {
-            throw GitHubError.decodingError
-        }
-        
-        return text
-    }
-    
-    func listFiles(path: String = "", owner: String, repo: String, branch: String = "main") async throws -> [GitHubFile] {
-        // Validate inputs
-        guard !owner.isEmpty && !repo.isEmpty else {
-            throw GitHubError.apiError("Owner and repo must be specified")
-        }
-        
-        // Check authentication
-        guard auth.hasAuthentication() else {
-            throw GitHubError.authenticationError
-        }
-        
-        let url = URL(string: "\(baseURL)/repos/\(owner)/\(repo)/contents/\(path)?ref=\(branch)")!
-        var request = URLRequest(url: url)
-        
-        if let authHeader = auth.getAuthHeader() {
-            request.setValue(authHeader, forHTTPHeaderField: "Authorization")
-        }
-        
-        request.setValue("application/vnd.github.v3+json", forHTTPHeaderField: "Accept")
-        
-        let (data, response) = try await URLSession.shared.data(for: request)
-        
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw GitHubError.apiError("Invalid response from GitHub API")
-        }
-        
-        // Handle 404 - directory doesn't exist yet
-        if httpResponse.statusCode == 404 {
-            throw GitHubError.apiError("404 Not Found - Directory may not exist yet")
-        }
-        
-        // Handle 401/403 - authentication issues
-        if httpResponse.statusCode == 401 || httpResponse.statusCode == 403 {
-            throw GitHubError.authenticationError
-        }
-        
-        // Handle other errors
-        guard (200...299).contains(httpResponse.statusCode) else {
-            let errorMessage = String(data: data, encoding: .utf8) ?? "Unknown error"
-            throw GitHubError.apiError("GitHub API error (\(httpResponse.statusCode)): \(errorMessage)")
-        }
-        
-        // Handle empty directory (returns object instead of array)
-        if let jsonObject = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           jsonObject["type"] as? String == "file" {
-            // Single file, not a directory - return empty array
-            return []
-        }
-        
-        guard let jsonArray = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
-            // Might be an empty directory or different structure
-            return []
-        }
-        
-        return jsonArray.compactMap { dict in
-            guard let name = dict["name"] as? String,
-                  let type = dict["type"] as? String else {
-                return nil
-            }
-            return GitHubFile(name: name, type: type == "file" ? .file : .directory)
-        }
-    }
-    
-    private func getFileSHA(path: String, owner: String, repo: String, branch: String) async throws -> String? {
-        let url = URL(string: "\(baseURL)/repos/\(owner)/\(repo)/contents/\(path)?ref=\(branch)")!
-        var request = URLRequest(url: url)
-        
-        if let authHeader = auth.getAuthHeader() {
-            request.setValue(authHeader, forHTTPHeaderField: "Authorization")
-        }
-        
-        let (data, response) = try await URLSession.shared.data(for: request)
-        
-        guard let httpResponse = response as? HTTPURLResponse else {
-            return nil
-        }
-        
-        if httpResponse.statusCode == 404 {
-            return nil // File doesn't exist
-        }
-        
-        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let sha = json["sha"] as? String else {
-            return nil
-        }
-        
-        return sha
-    }
-}
-
-struct GitHubFile {
+struct LibraryRemote: Equatable {
+    let owner: String
     let name: String
-    let type: FileType
-    
-    enum FileType {
-        case file
-        case directory
+    let branch: String
+    var key: String { "\(owner.lowercased())/\(name.lowercased())@\(branch)" }
+
+    static var configured: Self {
+        let d = UserDefaults.standard
+        return Self(owner: d.string(forKey: "githubOwner") ?? "", name: d.string(forKey: "githubRepo") ?? "", branch: d.string(forKey: "githubBranch") ?? "main")
     }
 }
 
-enum GitHubError: Error {
-    case apiError(String)
-    case decodingError
-    case authenticationError
+struct GitEntry: Decodable, Equatable {
+    let path: String
+    let type: String
+    let sha: String
 }
 
+enum GitHubError: LocalizedError {
+    case http(Int), invalidResponse, incompleteTree
+    var errorDescription: String? {
+        switch self {
+        case .http(401), .http(403): return "GitHub denied access. Check token permissions and the API rate limit."
+        case .http(404): return "GitHub could not find this repository, branch or file. Check Settings."
+        case .http(409), .http(422): return "The repository changed during sync. Sync again to reconcile the versions."
+        case .http(let code): return "GitHub returned HTTP \(code). Your local notes are saved."
+        case .invalidResponse: return "GitHub returned an unreadable response."
+        case .incompleteTree: return "GitHub returned an incomplete file listing. Sync stopped before uploading changes."
+        }
+    }
+}
+
+struct GitHubClient {
+    static let shared = GitHubClient()
+    let session: URLSession
+    let authorization: () -> String?
+
+    init(session: URLSession = .shared, authorization: @escaping () -> String? = { GitHubAuth.shared.getAuthHeader() }) {
+        self.session = session
+        self.authorization = authorization
+    }
+
+    func forTransfer() -> Self {
+        let header = authorization()
+        return Self(session: session, authorization: { header })
+    }
+
+    private func request(_ repo: LibraryRemote, path: [String], method: String = "GET", body: [String: Any]? = nil, query: [URLQueryItem] = []) async throws -> Data {
+        guard ![repo.owner, repo.name, repo.branch].contains(where: { $0.isEmpty }), !repo.owner.contains("/"), !repo.name.contains("/") else { throw RepositoryError.notConfigured }
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = "api.github.com"
+        let safe = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~"))
+        components.percentEncodedPath = "/" + (["repos", repo.owner, repo.name] + path).map { $0.addingPercentEncoding(withAllowedCharacters: safe) ?? "" }.joined(separator: "/")
+        if !query.isEmpty { components.queryItems = query }
+        guard let url = components.url else { throw RepositoryError.notConfigured }
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.setValue("NotesApp", forHTTPHeaderField: "User-Agent")
+        request.setValue(authorization(), forHTTPHeaderField: "Authorization")
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        if let body {
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw GitHubError.invalidResponse }
+        if http.statusCode == 409, path.starts(with: ["git", "trees"]), String(decoding: data, as: UTF8.self).lowercased().contains("empty") {
+            return Data(#"{"tree":[],"truncated":false}"#.utf8)
+        }
+        guard (200..<300).contains(http.statusCode) else { throw GitHubError.http(http.statusCode) }
+        return data
+    }
+
+    func tree(_ repo: LibraryRemote) async throws -> [GitEntry] {
+        struct Tree: Decodable { let tree: [GitEntry]; let truncated: Bool }
+        let data = try await request(repo, path: ["git", "trees", repo.branch], query: [.init(name: "recursive", value: "1")])
+        let tree = try JSONDecoder().decode(Tree.self, from: data)
+        guard !tree.truncated else { throw GitHubError.incompleteTree }
+        return tree.tree
+    }
+
+    func blob(_ sha: String, in repo: LibraryRemote) async throws -> Data {
+        struct Blob: Decodable { let content: String; let encoding: String }
+        let data = try await request(repo, path: ["git", "blobs", sha])
+        let blob = try JSONDecoder().decode(Blob.self, from: data)
+        guard blob.encoding == "base64", let decoded = Data(base64Encoded: blob.content, options: .ignoreUnknownCharacters) else { throw GitHubError.invalidResponse }
+        return decoded
+    }
+
+    func readFile(_ file: GitEntry, in repo: LibraryRemote) async throws -> Data {
+        // Public restores can exceed the unauthenticated API quota in a single library.
+        if authorization() == nil {
+            let raw = URL(string: "https://raw.githubusercontent.com")!
+                .appendingPathComponent(repo.owner).appendingPathComponent(repo.name)
+                .appendingPathComponent(repo.branch).appendingPathComponent(file.path)
+            let (bytes, response) = try await session.data(from: raw)
+            if (response as? HTTPURLResponse)?.statusCode == 200 {
+                let gitBlob = Data("blob \(bytes.count)\0".utf8) + bytes
+                let sha = Insecure.SHA1.hash(data: gitBlob).map { String(format: "%02x", $0) }.joined()
+                if sha == file.sha { return bytes }
+            }
+        }
+        return try await blob(file.sha, in: repo)
+    }
+
+    func put(_ text: String, path: String, expectedSHA: String?, message: String, in repo: LibraryRemote) async throws -> String {
+        guard authorization() != nil else { throw RepositoryError.readOnly }
+        var body: [String: Any] = ["message": message, "branch": repo.branch, "content": Data(text.utf8).base64EncodedString()]
+        if let expectedSHA { body["sha"] = expectedSHA }
+        let data = try await request(repo, path: ["contents"] + path.split(separator: "/").map(String.init), method: "PUT", body: body)
+        struct Written: Decodable { struct Content: Decodable { let sha: String }; let content: Content }
+        return try JSONDecoder().decode(Written.self, from: data).content.sha
+    }
+}

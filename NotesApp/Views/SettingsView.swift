@@ -95,7 +95,7 @@ struct SettingsView: View {
                         Section("Local LLM Models") {
                             // Show specialized models status
                             VStack(alignment: .leading, spacing: 12) {
-                                Text("Specialized models are automatically downloaded and used:")
+                                Text("Download an optional model for local processing.")
                                     .font(.subheadline)
                                     .foregroundColor(.secondary)
                                 
@@ -259,11 +259,6 @@ struct SettingsView: View {
         .task {
             await viewModel.loadModelStatus()
             await statusViewModel.refreshAll()
-            // Only auto-download if LLMManager isn't already loading and viewModel isn't downloading
-            // (LLMManager will handle initial downloads on app launch)
-            if !LLMManager.shared.isLoading && !viewModel.isDownloading {
-                await viewModel.ensureSpecializedModels()
-            }
         }
         .onChange(of: selectedModel) { _, _ in
             Task {
@@ -344,7 +339,8 @@ class SettingsViewModel: ObservableObject {
     }
     @Published var geminiApiKey: String {
         didSet {
-            UserDefaults.standard.set(geminiApiKey, forKey: "geminiApiKey")
+            if geminiApiKey.isEmpty { _ = KeychainHelper.delete(forKey: "gemini_api_key") }
+            else { _ = KeychainHelper.save(geminiApiKey, forKey: "gemini_api_key") }
         }
     }
     
@@ -353,7 +349,7 @@ class SettingsViewModel: ObservableObject {
     
     init() {
         self.useGemini = UserDefaults.standard.bool(forKey: "useGemini")
-        self.geminiApiKey = UserDefaults.standard.string(forKey: "geminiApiKey") ?? ""
+        self.geminiApiKey = KeychainHelper.geminiKey
     }
     
     func updateGeminiConfig() {
@@ -813,7 +809,7 @@ struct PATAuthView: View {
                         .font(.caption)
                         .foregroundColor(.secondary)
                     
-                    SecureField("ghp_xxxxxxxxxxxxxxxxxxxx", text: $token)
+                    SecureField("GitHub token", text: $token)
                         .textContentType(.password)
                         .autocorrectionDisabled()
                         #if os(iOS)
@@ -871,7 +867,7 @@ struct PATAuthView: View {
                         showSuccess = true
                         token = ""
                         Task {
-                            await RepositoryManager.shared.sync()
+                            try? await RepositoryManager.shared.sync()
                         }
                     } else {
                         errorMessage = "Failed to save token. Please try again."
@@ -972,15 +968,15 @@ struct SyncControlsView: View {
                 #endif
                 isSyncing = true
                 Task {
-                    await RepositoryManager.shared.sync()
-                    await MainActor.run {
-                        isSyncing = false
-                        successMessage = "Sync completed successfully!"
+                    do {
+                        try await RepositoryManager.shared.sync()
+                        successMessage = "Library synced."
                         showSuccessAlert = true
-                        #if os(iOS)
-                        HapticFeedback.success()
-                        #endif
+                    } catch {
+                        errorMessage = error.localizedDescription
+                        showErrorAlert = true
                     }
+                    isSyncing = false
                 }
             }) {
                 HStack(spacing: 8) {
@@ -1373,73 +1369,14 @@ struct GitHubRepositoryView: View {
     }
     
     private func testConnection() async {
-        // Verify authentication is set up
-        guard GitHubAuth.shared.hasAuthentication() else {
-            await MainActor.run {
-                errorMessage = "Please configure GitHub authentication first"
-                showError = true
-                isTesting = false
-            }
-            return
-        }
-        
-        // Test by trying to list files (this will fail gracefully if repo doesn't exist)
         do {
-            // First, try to initialize the repository if it's empty
-            do {
-                try await GitHubClient.shared.initializeEmptyRepository(
-                    owner: owner,
-                    repo: repo,
-                    branch: branch
-                )
-            } catch {
-                // Repository might already be initialized, that's fine
-                // Continue with the test
-            }
-            
-            // Try to access the repository
-            let _ = try await GitHubClient.shared.listFiles(
-                path: "",
-                owner: owner,
-                repo: repo,
-                branch: branch
-            )
-            
-            await MainActor.run {
-                showSuccess = true
-                isTesting = false
-                // Clear config cache so new settings are picked up
-                Task {
-                    await RepositoryManager.shared.clearConfigCache()
-                }
-            }
-            
-            // Trigger sync if configured
-            Task {
-                await RepositoryManager.shared.sync()
-            }
+            _ = try await GitHubClient.shared.tree(.init(owner: owner, name: repo, branch: branch))
+            showSuccess = true
         } catch {
-            await MainActor.run {
-                if let githubError = error as? GitHubError {
-                    switch githubError {
-                    case .authenticationError:
-                        errorMessage = "Authentication failed. Please check your token."
-                    case .apiError(let message):
-                        if message.contains("404") || message.contains("Not Found") {
-                            errorMessage = "Repository not found. Make sure '\(owner)/\(repo)' exists, or create it on GitHub first."
-                        } else {
-                            errorMessage = "Connection failed: \(message)"
-                        }
-                    case .decodingError:
-                        errorMessage = "Invalid response from GitHub. Please try again."
-                    }
-                } else {
-                    errorMessage = "Connection failed: \(error.localizedDescription)"
-                }
-                showError = true
-                isTesting = false
-            }
+            errorMessage = error.localizedDescription
+            showError = true
         }
+        isTesting = false
     }
 }
 

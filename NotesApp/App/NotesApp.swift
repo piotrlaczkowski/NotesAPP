@@ -2,84 +2,63 @@ import SwiftUI
 
 @main
 struct NotesApp: App {
-    @StateObject private var appState = AppState()
-    @StateObject private var releaseService = ReleaseService.shared
-    
-    init() {
-        // Suppress harmless macOS system warnings
-        // Note: LogSuppression is a utility class for future log filtering
-        // Currently these warnings are harmless and expected from macOS system frameworks
-    }
-    
+    @StateObject private var state = AppState()
+    @Environment(\.scenePhase) private var phase
+
     var body: some Scene {
         WindowGroup {
             ContentView()
-                .environmentObject(appState)
-                .environmentObject(releaseService)
-                .preferredColorScheme(appState.colorScheme)
+                .environmentObject(state)
+                .preferredColorScheme(state.colorScheme)
+                .task {
+                    await state.resume()
+                }
+                .onChange(of: phase) { _, now in
+                    if now == .active { Task { await state.resume() } }
+                }
+                .onReceive(Timer.publish(every: 30, on: .main, in: .common).autoconnect()) { _ in
+                    if phase == .active { Task { await state.resume() } }
+                }
                 .onOpenURL { url in
-                    // Handle URL scheme from Share Extension
-                    if url.scheme == "notesapp" {
-                        Task { @MainActor in
-                            await handleURLScheme(url: url)
+                    #if os(macOS)
+                    if url.isFileURL, url.pathExtension == "notesappcapture" {
+                        Task {
+                            do {
+                                let item = try JSONDecoder().decode(CaptureItem.self, from: Data(contentsOf: url))
+                                try await state.capture(item)
+                                if url.deletingLastPathComponent().resolvingSymlinksInPath().path == (try CaptureInbox.sharedDirectory()).resolvingSymlinksInPath().path,
+                                   url.deletingPathExtension().lastPathComponent == item.id.uuidString {
+                                    try? FileManager.default.removeItem(at: url)
+                                }
+                            } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+                                await state.reload() // The foreground inbox drain already imported this capture.
+                            } catch { state.storageIssue = error.localizedDescription }
                         }
+                        return
+                    }
+                    #endif
+                    guard url.scheme == "notesapp", ["open", "process", "capture"].contains(url.host ?? "") else { return }
+                    Task {
+                        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                        if let text = query.first(where: { $0.name == "url" })?.value, let link = CaptureItem.webURL(text) {
+                            do { try await state.capture(.init(url: link)) }
+                            catch { state.storageIssue = error.localizedDescription }
+                        } else { await state.resume() }
                     }
                 }
-                .task {
-                    await initializeReleaseService()
-                }
         }
-    }
-    
-    @MainActor
-    private func initializeReleaseService() async {
-        // Load existing releases
-        await releaseService.loadReleases()
-        
-        // Try to pull latest releases.md from GitHub
-        do {
-            let markdown = try await RepositoryManager.shared.pullReleases()
-            if !markdown.isEmpty {
-                // Parse and merge releases from GitHub
-                let releaseRepository = ReleaseRepository.shared
-                let gitHubReleases = await releaseRepository.parseMarkdownReleases(markdown)
-                
-                // Save GitHub releases locally
-                for release in gitHubReleases {
-                    await releaseRepository.save(release)
-                }
-                
-                // Reload releases service
-                await releaseService.loadReleases()
+        #if os(macOS)
+        .defaultSize(width: 1060, height: 730)
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("Capture a source") { state.showingCapture = true }.keyboardShortcut("n")
             }
-        } catch {
-            // Silently fail - releases.md might not exist yet
-            // which is fine for a new setup
-        }
-    }
-    
-    @MainActor
-    private func handleURLScheme(url: URL) async {
-        print("NotesApp: Received URL scheme: \(url.absoluteString)")
-        
-        // Handle "open" URL - this just wakes up the app
-        // The actual URL to process is stored in App Group
-        if url.host == "open" || url.host == "process" {
-            // Check for query parameter first (legacy support)
-            let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
-            if let urlQuery = components?.queryItems?.first(where: { $0.name == "url" }),
-               let urlString = urlQuery.value,
-               let targetURL = URL(string: urlString) {
-                print("NotesApp: Processing URL from scheme query: \(targetURL.absoluteString)")
-                await appState.processURLFromShareExtension(url: targetURL)
-                return
+            CommandMenu("Library") {
+                Button("Find in library") { state.section = .library; state.searching = true }.keyboardShortcut("f")
+                Button("Topic graph") { state.section = .topics }.keyboardShortcut("2")
+                Button("Research sources") { state.section = .research }.keyboardShortcut("3")
             }
         }
-        
-        // Primary mechanism: check App Group for pending URL
-        // This is more reliable than URL scheme parameters
-        print("NotesApp: Checking App Group for pending URL")
-        await appState.processPendingNote()
+        #endif
     }
 }
-

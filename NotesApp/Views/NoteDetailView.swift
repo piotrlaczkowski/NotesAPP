@@ -1,271 +1,164 @@
 import SwiftUI
 
 struct NoteDetailView: View {
-    @State var note: Note
-    @Environment(\.dismiss) var dismiss
-    @StateObject private var viewModel = NoteDetailViewModel()
-    @State private var showDeleteConfirmation = false
-    @State private var isReady = false
-    @State private var availableCategories: [String] = []
-    
-    private var toolbarPlacement: ToolbarItemPlacement {
-        #if os(iOS)
-        return .topBarTrailing
-        #else
-        return .automatic
-        #endif
-    }
-    
+    let note: Note
+    @EnvironmentObject private var state: AppState
+    @Environment(\.dismiss) private var dismiss
+    @State private var editing: Note?
+    @State private var related: Note?
+    @State private var issue: String?
+    @State private var working = false
+
+    private var current: Note { state.notes.first { $0.id == note.id } ?? note }
     var body: some View {
+        let n = current
+        let brief = n.captureStage == .curated ? nil : n.wikiBrief
+        let connections = Array(KnowledgeIndex.related(to: n, in: state.notes).prefix(5))
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    // URL
-                    if let url = note.url {
-                        Link(destination: url) {
-                            HStack {
-                                Image(systemName: "link")
-                                Text(url.absoluteString)
-                                    .lineLimit(1)
-                                Spacer()
-                                Image(systemName: "arrow.up.right.square")
+                VStack(alignment: .leading, spacing: 18) {
+                    Label(n.category ?? "Source", systemImage: n.sourceIcon).font(.subheadline.weight(.semibold)).foregroundStyle(.indigo)
+                    Text(n.title).font(.system(.title, design: .serif).weight(.medium)).textSelection(.enabled)
+                    if let url = n.url { Link(destination: url) { Label(url.host ?? "Open original", systemImage: "arrow.up.right.square") } }
+                    Text(n.dateCreated, format: .dateTime.month(.wide).day().year()).font(.caption).foregroundStyle(.secondary)
+                    Divider()
+                    if n.syncStatus == .conflict {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("This source also changed on GitHub.").font(.headline)
+                            Text("Keep the GitHub version here and save your edits as a separate source.")
+                            Button("Keep both versions") {
+                                run { try await RepositoryManager.shared.keepBoth(n); await state.sync() }
                             }
-                            .padding()
-                            .background(Color.systemGray6)
-                            .cornerRadius(10)
                         }
                     }
-                    
-                    // Title
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Title")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        TextField("Title", text: $note.title)
-                            .textFieldStyle(.roundedBorder)
+                    if n.needsExtraction {
+                        Label("Link saved. Waiting to read the source.", systemImage: "clock")
+                        Button("Retry reading") { run { await state.retry(n.id) } }
                     }
-                    
-                    // Category
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Category")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        
-                        Menu {
-                            ForEach(availableCategories, id: \.self) { category in
+                    if let model = brief?.model { Label("Wiki brief · " + model, systemImage: "sparkles").font(.caption).foregroundStyle(.secondary) }
+                    detail("Summary", brief?.summary.nonEmpty ?? n.summary.nonEmpty)
+                    detail("Main contribution", brief?.contribution.nonEmpty ?? n.whatIsIt)
+                    detail("Why keep it", brief?.whyKeep.nonEmpty ?? n.whyAdvantageous)
+                    let insights = brief?.insights.isEmpty == false ? brief!.insights : n.keyInsights
+                    if !insights.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Takeaways").font(.headline)
+                            ForEach(Array(insights.enumerated()), id: \.offset) { _, text in Text("•  " + text).textSelection(.enabled) }
+                        }
+                    }
+                    detail("Applications", n.potentialApplications.nonEmpty)
+                    detail("Impact", n.impactStatement.nonEmpty)
+                    detail("My note", n.url == nil ? n.content : n.annotation)
+                    if n.captureStage == .extracted, brief?.model == nil, UserDefaults.standard.bool(forKey: "useGemini") {
+                        Button("Generate research brief") { run { await state.retry(n.id) } }
+                    }
+                    if let issue = state.analysisIssue, issue.hasPrefix(n.title + ":") { Text(issue).font(.caption).foregroundStyle(.secondary) }
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack {
+                            ForEach(KnowledgeIndex.topics(n), id: \.self) { tag in
                                 Button {
-                                    note.category = category
-                                } label: {
-                                    if note.category == category {
-                                        Label(category, systemImage: "checkmark")
-                                    } else {
-                                        Text(category)
-                                    }
-                                }
+                                    state.graphTopic = tag
+                                    state.section = .topics
+                                    dismiss()
+                                } label: { Label(tag, systemImage: "number").font(.caption) }.buttonStyle(.bordered)
                             }
-                            
-                            Divider()
-                            
-                            Button("Clear Category", role: .destructive) {
-                                note.category = nil
-                            }
-                        } label: {
-                            HStack {
-                                Text(note.category ?? "Select Category")
-                                    .foregroundColor(note.category == nil ? .secondary : .primary)
-                                Spacer()
-                                Image(systemName: "chevron.up.chevron.down")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
-                            .padding(10)
-                            .background(Color.systemGray6)
-                            .cornerRadius(8)
                         }
                     }
-                    
-                    // Summary
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Summary")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        TextEditor(text: $note.summary)
-                            .frame(height: 100)
-                            .padding(8)
-                            .background(Color.systemGray6)
-                            .cornerRadius(10)
-                    }
-                    
-                    // What Is It
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("What is it?")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        TextEditor(text: Binding(
-                            get: { note.whatIsIt ?? "" },
-                            set: { note.whatIsIt = $0.isEmpty ? nil : $0 }
-                        ))
-                        .frame(height: 80)
-                        .padding(8)
-                        .background(Color.systemGray6)
-                        .cornerRadius(10)
-                    }
-                    
-                    // Why Advantageous
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Why is it useful?")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        TextEditor(text: Binding(
-                            get: { note.whyAdvantageous ?? "" },
-                            set: { note.whyAdvantageous = $0.isEmpty ? nil : $0 }
-                        ))
-                        .frame(height: 80)
-                        .padding(8)
-                        .background(Color.systemGray6)
-                        .cornerRadius(10)
-                    }
-                    
-                    // Tags
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Tags")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        TagEditorView(tags: Binding(
-                            get: { note.tags },
-                            set: { newTags in
-                                note.tags = newTags
-                            }
-                        ))
-                    }
-                    
-                    // Content
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Content")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        ScrollView {
-                            Text(note.content)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding()
+                    if !connections.isEmpty {
+                        Divider()
+                        Text("Related sources").font(.headline)
+                        ForEach(connections, id: \.0.id) { other, topics in
+                            Button { related = other } label: {
+                                VStack(alignment: .leading) { Text(other.title); Text(topics.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary) }
+                            }.buttonStyle(.plain)
                         }
-                        .frame(maxHeight: 300)
-                        .background(Color.systemGray6)
-                        .cornerRadius(10)
                     }
-                }
-                .padding()
+                    if n.url != nil, !n.content.isEmpty {
+                        Divider()
+                        DisclosureGroup("Saved source text") { Text(n.content).font(.callout).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8) }
+                    }
+                    if let issue { Text(issue).foregroundStyle(.red) }
+                }.frame(maxWidth: 720, alignment: .leading).padding(22).frame(maxWidth: .infinity)
             }
-            .navigationTitle("Note")
+            .navigationTitle("Source")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        dismiss()
-                    }
-                }
-                
-                ToolbarItemGroup(placement: toolbarPlacement) {
-                    // Delete button
-                    Button(role: .destructive) {
-                        showDeleteConfirmation = true
-                    } label: {
-                        Image(systemName: "trash")
-                    }
-                    
-                    // Save button
-                    Button {
-                        Task {
-                            await viewModel.save(note: note)
-                            if viewModel.errorMessage == nil {
-                                #if os(iOS)
-                                HapticFeedback.success()
-                                #endif
+                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button("Edit") { editing = n }
+                    Menu {
+                        if let url = n.url { ShareLink(item: url) }
+                        Button(n.archived == true ? "Restore to library" : "Move to archive") {
+                            run {
+                                var updated = n
+                                updated.archived = !(n.archived ?? false)
+                                try await NoteRepository.shared.save(updated)
+                                await state.reload()
+                                Task { await state.autoSync(force: true) }
                                 dismiss()
                             }
                         }
-                    } label: {
-                        Image(systemName: "checkmark.circle.fill")
-                    }
-                    .disabled(viewModel.isSaving || viewModel.isDeleting)
+                    } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("Source options")
                 }
             }
-            .alert("Delete Note", isPresented: $showDeleteConfirmation) {
-                Button("Delete", role: .destructive) {
-                    Task {
-                        await viewModel.delete(note: note)
-                        if viewModel.errorMessage == nil {
-                            #if os(iOS)
-                            HapticFeedback.success()
-                            #endif
-                            dismiss()
+            .sheet(item: $editing) { EditSourceView(note: $0) }
+            .sheet(item: $related) { NoteDetailView(note: $0) }
+        }.disabled(working)
+        #if os(macOS)
+        .frame(minWidth: 460, idealWidth: 620, minHeight: 420, idealHeight: 620)
+        #endif
+    }
+
+    @ViewBuilder private func detail(_ name: String, _ value: String?) -> some View {
+        if let text = value?.nonEmpty {
+            VStack(alignment: .leading, spacing: 6) { Text(name).font(.headline); Text(text).textSelection(.enabled) }
+        }
+    }
+
+    private func run(_ action: @escaping () async throws -> Void) {
+        working = true
+        Task { do { try await action() } catch { issue = error.localizedDescription }; working = false }
+    }
+}
+
+private struct EditSourceView: View {
+    @State var note: Note
+    @EnvironmentObject private var state: AppState
+    @Environment(\.dismiss) private var dismiss
+    @State private var problem: String?
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Title", text: $note.title, axis: .vertical)
+                TextField("Category", text: Binding(get: { note.category ?? "" }, set: { note.category = $0.nonEmpty }))
+                TextField("Summary", text: $note.summary, axis: .vertical)
+                TextField("Main contribution", text: Binding(get: { note.whatIsIt ?? "" }, set: { note.whatIsIt = $0 }), axis: .vertical)
+                TextField("Why keep it", text: Binding(get: { note.whyAdvantageous ?? "" }, set: { note.whyAdvantageous = $0 }), axis: .vertical)
+                TextField("My note", text: Binding(get: { note.annotation ?? "" }, set: { note.annotation = $0 }), axis: .vertical)
+                TagEditorView(tags: $note.tags)
+                if let problem { Text(problem).foregroundStyle(.red) }
+            }.formStyle(.grouped).navigationTitle("Edit source")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        Task {
+                            do {
+                                note.captureStage = note.needsExtraction ? .queuedEdited : .curated
+                                try await NoteRepository.shared.save(note)
+                                await state.reload()
+                                Task { await state.autoSync(force: true) }
+                                dismiss()
+                            } catch { problem = error.localizedDescription }
                         }
-                    }
+                    }.disabled(note.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
-                Button("Cancel", role: .cancel) { }
-            } message: {
-                Text("Are you sure you want to delete this note? This action cannot be undone.")
-            }
-            .alert("Error", isPresented: .constant(viewModel.errorMessage != nil)) {
-                Button("OK") {
-                    viewModel.errorMessage = nil
-                }
-            } message: {
-                if let error = viewModel.errorMessage {
-                    Text(error)
-                }
-            }
-            .task {
-                // Mark view as ready after initial render to prevent blocking
-                try? await Task.sleep(nanoseconds: 50_000_000) // 50ms delay
-                isReady = true
-                // Load categories
-                availableCategories = await CategoryManager.shared.getAllCategories()
             }
         }
+        #if os(macOS)
+        .frame(minWidth: 440, minHeight: 380)
+        #endif
     }
 }
-
-@MainActor
-class NoteDetailViewModel: ObservableObject {
-    private let noteRepository = NoteRepository.shared
-    @Published var isSaving = false
-    @Published var isDeleting = false
-    @Published var errorMessage: String?
-    
-    func save(note: Note) async {
-        isSaving = true
-        errorMessage = nil
-        defer { isSaving = false }
-        
-        // Always save locally first
-        await noteRepository.update(note)
-        
-        // Sync to GitHub in background (non-blocking)
-        // Use Task with priority to ensure it completes but doesn't block
-        Task(priority: .background) {
-            await RepositoryManager.shared.commitBackground(note: note)
-        }
-        
-        // Local save always succeeds - no error shown
-    }
-    
-    func delete(note: Note) async {
-        isDeleting = true
-        errorMessage = nil
-        defer { isDeleting = false }
-        
-        // Delete locally first
-        await noteRepository.delete(note)
-        
-        // Notify GitHub about deletion (attempt to mark as deleted or remove from sync)
-        // This is a background task - doesn't block the UI
-        Task(priority: .background) {
-            // GitHub deletion handling could be added here if needed
-            // For now, local deletion is sufficient
-        }
-    }
-}
-

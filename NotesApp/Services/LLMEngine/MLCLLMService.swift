@@ -2129,7 +2129,7 @@ class MLCLLMService: LLMService {
         let sentences = content.components(separatedBy: CharacterSet(charactersIn: ".!?\n"))
         for sentence in sentences {
             let trimmed = sentence.trimmingCharacters(in: .whitespaces)
-            let sentenceLower = trimmed.lowercased()
+            let _ = trimmed.lowercased()
             
             // Look for sentences with metrics
             var hasMetric = false
@@ -2497,7 +2497,7 @@ class MLCLLMService: LLMService {
             // Check if this line starts a new numbered item
             if let numberMatch = trimmed.range(of: #"^(\d+)\.\s+"#, options: .regularExpression) {
                 // Save previous summary if exists
-                if let prevNum = currentNumber, !currentSummary.isEmpty {
+                if let _ = currentNumber, !currentSummary.isEmpty {
                     let summaryText = currentSummary.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
                     if !summaryText.isEmpty {
                         summaries.append(summaryText)
@@ -2527,7 +2527,7 @@ class MLCLLMService: LLMService {
         }
         
         // Add last summary
-        if let prevNum = currentNumber, !currentSummary.isEmpty {
+        if let _ = currentNumber, !currentSummary.isEmpty {
             let summaryText = currentSummary.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
             if !summaryText.isEmpty {
                 summaries.append(summaryText)
