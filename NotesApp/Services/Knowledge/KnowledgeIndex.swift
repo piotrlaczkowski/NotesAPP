@@ -45,6 +45,14 @@ enum KnowledgeIndex {
         }
     }
 
+    static func pendingRequest(for project: Note, in notes: [Note]) -> UUID? {
+        guard project.archived != true, let request = project.project?.requestID else { return nil }
+        let finished = notes.contains {
+            $0.projectID == project.id && $0.researchRequest.flatMap(UUID.init(uuidString:)) == request
+        }
+        return finished ? nil : request
+    }
+
     static func groups(_ notes: [Note]) -> [String: [Note]] {
         var groups = [String: [Note]]()
         for note in notes where note.archived != true && note.project == nil {
@@ -61,13 +69,28 @@ enum KnowledgeIndex {
         }.sorted { $0.1.count == $1.1.count ? $0.0.dateCreated > $1.0.dateCreated : $0.1.count > $1.1.count }
     }
 
+    static func excerpt(_ text: String, limit: Int) -> String {
+        guard limit > 0 else { return "" }
+        guard text.count > limit else { return text }
+        // Sample the middle and end as well as the introduction so evaluations and limitations can be seen.
+        let separator = "\n[Excerpt omitted]\n"
+        guard limit > separator.count * 2 + 3 else { return String(text.prefix(limit)) }
+        let width = (limit - separator.count * 2) / 3
+        let middle = text.index(text.startIndex, offsetBy: (text.count - width) / 2)
+        return [String(text.prefix(width)), String(text[middle...].prefix(width)), String(text.suffix(width))].joined(separator: separator)
+    }
+
     static func search(_ notes: [Note], query: String) -> [Note] {
         let terms = normalize(query).split(separator: " ").map(String.init)
         guard !terms.isEmpty else { return notes }
         return notes.compactMap { note -> (Note, Int)? in
             let title = normalize(note.title)
             let labels = normalize((topics(note) + note.tags + [note.category ?? "", note.url?.absoluteString ?? ""]).joined(separator: " "))
-            let brief = normalize([note.summary, note.annotation ?? "", note.whatIsIt ?? "", note.whyAdvantageous ?? "", note.keyInsights.joined(separator: " "), note.potentialApplications, note.impactStatement, note.wikiBrief?.summary ?? "", note.wikiBrief?.whyKeep ?? "", note.wikiBrief?.contribution ?? "", note.wikiBrief?.insights.joined(separator: " ") ?? ""].joined(separator: " "))
+            let descriptions = [note.summary, note.annotation ?? "", note.whatIsIt ?? "", note.whyAdvantageous ?? "", note.potentialApplications, note.impactStatement]
+            let evidence = (note.assessment?.evidence ?? []) + (note.assessment?.limitations ?? [])
+            let wiki = note.wikiBrief
+            let wikiText = [wiki?.summary ?? "", wiki?.whyKeep ?? "", wiki?.contribution ?? ""] + (wiki?.insights ?? [])
+            let brief = normalize((descriptions + note.keyInsights + evidence + wikiText).joined(separator: " "))
             var body: String?
             var score = 0
             for term in terms {

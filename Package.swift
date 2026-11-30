@@ -12,7 +12,7 @@ let package = Package(
                           "Services/StorageService/CategoryManager.swift", "Services/StorageService/CoreDataManager.swift",
                           "Services/StorageService/NotesDataModel.xcdatamodeld", "Utilities/NetworkMonitor.swift",
                           "Utilities/Extensions", "Utilities/HapticFeedback.swift", "Utilities/LogSuppression.swift"],
-                sources: ["Models/Note.swift", "Services/Knowledge", "Services/GitHubService",
+                sources: ["Models/Note.swift", "Services/Knowledge", "Services/GitHubService", "Services/SourceAnalysis",
                           "Services/StorageService/NoteRepository.swift", "Utilities/KeychainHelper.swift"]),
         .testTarget(name: "LibraryTests", dependencies: ["NotesApp"], path: "LibraryTests")
     ]

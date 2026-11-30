@@ -19,10 +19,14 @@ enum KeychainHelper {
 
     static var geminiKey: String {
         if let saved = get(forKey: "gemini_api_key") { return saved }
-        let defaults = UserDefaults.standard
-        guard let old = defaults.string(forKey: "geminiApiKey"), !old.isEmpty else { return "" }
-        if save(old, forKey: "gemini_api_key") { defaults.removeObject(forKey: "geminiApiKey") }
-        return old
+        return UserDefaults.standard.string(forKey: "geminiApiKey") ?? ""
+    }
+
+    // Older versions stored this key in preferences. Migrate only during an explicit settings edit.
+    static func setGeminiKey(_ value: String) -> Bool {
+        let saved = value.isEmpty ? delete(forKey: "gemini_api_key") : save(value, forKey: "gemini_api_key")
+        if saved { UserDefaults.standard.removeObject(forKey: "geminiApiKey") }
+        return saved
     }
 
     static func get(forKey key: String) -> String? {

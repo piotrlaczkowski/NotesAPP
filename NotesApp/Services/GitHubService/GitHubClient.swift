@@ -58,6 +58,11 @@ struct GitHubClient {
         if !query.isEmpty { components.queryItems = query }
         guard let url = components.url else { throw RepositoryError.notConfigured }
         var request = URLRequest(url: url)
+        if path.starts(with: ["git", "trees"]) {
+            // This URL names a moving branch. A cached tree can hide a write from another device.
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+        }
         request.httpMethod = method
         request.setValue("NotesApp", forHTTPHeaderField: "User-Agent")
         request.setValue(authorization(), forHTTPHeaderField: "Authorization")

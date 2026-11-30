@@ -46,6 +46,20 @@ class WikiTests(unittest.TestCase):
         self.assertEqual(mock.call_count, 2)
         self.assertEqual(self.catalogue()["notes/papers/a.md"]["contribution"], "Measured recall")
 
+    def test_device_review_keeps_evidence_and_manual_tags_in_wiki(self):
+        fields = {"assessment": {"model": "device-model", "evidence": ["Measured on two splits."], "limitations": ["Unverified at scale."]},
+                  "manualTags": ["Hive"], "summary": "Reviewed source"}
+        self.note.write_text("---\n" + "\n".join(f"{k}: {json.dumps(v)}" for k, v in fields.items()) + "\n---\n# Reviewed")
+        generate = Mock(side_effect=AssertionError("A device review was submitted again"))
+        build(self.root, "fixture", "workflow-model", analyze=generate)
+        generate.assert_not_called()
+        entry = self.catalogue()["notes/papers/a.md"]
+        self.assertIn("hive", entry["topics"])
+        self.assertEqual(entry["model"], "device-model")
+        page = (self.out / "sources" / (slug("notes/papers/a.md") + ".md")).read_text()
+        self.assertIn("Measured on two splits.", page)
+        self.assertIn("Unverified at scale.", page)
+
     def test_latest_archive_wins_even_with_a_legacy_duplicate(self):
         folder = self.root / "notes/general"
         folder.mkdir()

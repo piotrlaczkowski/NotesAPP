@@ -50,8 +50,10 @@ struct LibrarySettingsView: View {
                         TextField("Model", text: $model)
                         Text("Gemini receives the saved source text to extract its contribution, takeaways and research value.").font(.caption).foregroundStyle(.secondary)
                         Button("Save Gemini settings") {
-                            if !key.isEmpty {
-                                guard KeychainHelper.save(key.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "gemini_api_key") else { message = "Keychain could not save the Gemini key."; return }
+                            let typed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if !typed.isEmpty || UserDefaults.standard.string(forKey: "geminiApiKey")?.nonEmpty != nil {
+                                let value = typed.nonEmpty ?? KeychainHelper.geminiKey
+                                guard !value.isEmpty, KeychainHelper.setGeminiKey(value) else { message = "Keychain could not save the Gemini key."; return }
                                 key = ""; hasKey = true
                             }
                             guard hasKey else { message = "Enter a Gemini API key."; return }

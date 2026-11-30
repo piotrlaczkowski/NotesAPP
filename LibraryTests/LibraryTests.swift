@@ -122,10 +122,68 @@ final class LibraryTests: XCTestCase {
         report.projectID = project.id
         report.citations = [.init(title: "Evidence", url: url)]
         report.researchSlot = "weekly-2026-11-23"
+        XCTAssertEqual(KnowledgeIndex.pendingRequest(for: project, in: [report]), project.project?.requestID)
+        report.researchRequest = project.project?.requestID?.uuidString.lowercased()
+        XCTAssertNil(KnowledgeIndex.pendingRequest(for: project, in: [report]))
+        report.archived = true
+        XCTAssertNil(KnowledgeIndex.pendingRequest(for: project, in: [report]))
+        report.archived = false
         let restored = try NoteMarkdown.decode(NoteMarkdown.encode(report), revision: revision)
         XCTAssertEqual(restored.citations, report.citations)
         XCTAssertEqual(restored.researchSlot, report.researchSlot)
         XCTAssertEqual(KnowledgeIndex.projectSources(project, in: [restored]).count, 1)
+    }
+
+    func testAIReviewIsAProposalAndPreservesPinsAnnotationsAndEvidenceOnSync() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [FixtureProtocol.self]
+        let mock = URLSession(configuration: config)
+        let service = IntegratedGeminiService(apiKey: "fixture", modelName: "test-model", session: mock)
+        let text = "Introduction " + String(repeating: "m", count: 800) + " final evaluation"
+        let selection = KnowledgeIndex.excerpt(text, limit: 150)
+        XCTAssertLessThanOrEqual(selection.count, 150)
+        XCTAssertTrue(selection.hasPrefix("Introduction"))
+        XCTAssertTrue(selection.hasSuffix("final evaluation"))
+        let response = NoteAnalysis(title: "Revised paper", summary: "A measured improvement.", tags: ["retrieval"],
+                                    category: "Research Paper", whyAdvantageous: "Compare with baselines.",
+                                    evidence: ["Recall was measured on the held-out split."], limitations: ["A single dataset."])
+        FixtureProtocol.handle = { request in
+            XCTAssertEqual(request.value(forHTTPHeaderField: "x-goog-api-key"), "fixture")
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(request.url?.host, "generativelanguage.googleapis.com")
+            let raw = String(decoding: try JSONEncoder().encode(response), as: UTF8.self)
+            let document = ["candidates": [["content": ["parts": [["thought": true, "text": "internal"], ["text": raw]]]]]]
+            return (200, try JSONSerialization.data(withJSONObject: document))
+        }
+        defer { FixtureProtocol.handle = nil }
+        let store = NoteRepository(directory: directory)
+        var original = Note(title: "Saved paper", summary: "My first description", content: "Earlier extract",
+                            url: URL(string: "https://example.org/paper"), tags: ["Hive"], category: "Research Paper")
+        original.annotation = "Discuss with the team"
+        original.manualTags = ["Hive"]
+        original.isPinned = true
+        original.captureStage = .curated
+        try await store.save(original)
+        let analysis = try await service.analyzeContent(content: text, metadata: nil, characterLimit: 150)
+        let proposed = original.evaluated(with: analysis, text: text, model: service.currentModelName)
+        let untouched = await store.fetch(id: original.id)
+        XCTAssertEqual(untouched?.summary, original.summary)
+        XCTAssertEqual(untouched?.content, original.content)
+        try await store.save(proposed)
+        let revision = RemoteRevision(repository: "lab/research@main", path: "notes/source.md", sha: "1")
+        let wire = try NoteMarkdown.decode(NoteMarkdown.encode(proposed), revision: revision)
+        XCTAssertEqual(wire.isPinned, true)
+        XCTAssertEqual(wire.annotation, original.annotation)
+        XCTAssertEqual(wire.tags, ["Hive", "retrieval"])
+        XCTAssertEqual(wire.content, text)
+        XCTAssertEqual(wire.assessment, proposed.assessment)
+        XCTAssertEqual(wire.assessment?.limitations, response.limitations)
+        XCTAssertEqual(KnowledgeIndex.search([wire], query: "held-out").map(\.id), [wire.id])
+        do { try await store.save(proposed); XCTFail("Stale review overwrote a newer revision") } catch LibraryError.changed { }
+        FixtureProtocol.handle = { _ in (429, Data()) }
+        do { _ = try await service.analyzeContent(content: text, metadata: nil); XCTFail("Expected provider error") } catch { }
+        let saved = await store.fetch(id: original.id)
+        XCTAssertEqual(saved?.summary, response.summary)
     }
 
     func testSyncFailureRestartAndRestoreThroughGitHubTransport() async throws {
@@ -190,6 +248,8 @@ private final class GitHubFixture {
         let path = request.url!.path
         let result: Any
         if path.contains("/git/trees/") {
+            XCTAssertEqual(request.cachePolicy, .reloadIgnoringLocalCacheData)
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Cache-Control"), "no-cache")
             result = ["truncated": false, "tree": files.map { ["type": "blob", "path": $0.key, "sha": $0.value.sha] }] as [String: Any]
         } else if path.contains("/git/blobs/"), let file = files.values.first(where: { $0.sha == request.url!.lastPathComponent }) {
             result = ["encoding": "base64", "content": file.data]

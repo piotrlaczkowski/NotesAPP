@@ -2,7 +2,9 @@ import SwiftUI
 
 struct TopicGraphView: View {
     @EnvironmentObject private var state: AppState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selected: Note?
+    @State private var creatingProject = false
     @State private var query = ""
     var body: some View {
         let groups = KnowledgeIndex.groups(state.notes)
@@ -16,12 +18,23 @@ struct TopicGraphView: View {
                     Text("Topic graph").font(.system(.largeTitle, design: .serif))
                     Text("\(topics.count) topics across your library").font(.subheadline).foregroundStyle(.secondary)
                     if !visible.isEmpty {
-                        Menu {
-                            Picker("Topic", selection: Binding(get: { focus }, set: { state.graphTopic = $0 })) {
-                                ForEach(visible, id: \.self) { Text("\($0) (\(groups[$0]?.count ?? 0))").tag($0) }
+                        HStack {
+                            Menu {
+                                Picker("Topic", selection: Binding(get: { focus }, set: { state.graphTopic = $0 })) {
+                                    ForEach(visible, id: \.self) { Text("\($0) (\(groups[$0]?.count ?? 0))").tag($0) }
+                                }
+                            } label: { Label(focus, systemImage: "circle.hexagongrid").font(.headline) }
+                            Spacer()
+                            if let project = state.notes.first(where: { $0.project != nil && $0.archived != true && $0.tags.map(KnowledgeIndex.normalize).contains(focus) }) {
+                                NavigationLink { ProjectDetail(id: project.id) } label: { Label("Open project", systemImage: "folder") }
+                            } else {
+                                Button { creatingProject = true } label: { Label("Make project", systemImage: "folder.badge.plus") }
                             }
-                        } label: { Label(focus, systemImage: "circle.hexagongrid").font(.headline) }
-                        TopicNeighborhood(topic: focus, notes: Array(sources.prefix(4))) { selected = $0 }
+                        }
+                        ZStack {
+                            TopicNeighborhood(topic: focus, notes: Array(sources.prefix(4))) { selected = $0 }
+                                .id(focus).transition(.opacity)
+                        }.animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: focus)
                         HStack { Text("Connected sources").font(.headline); Spacer(); Text("\(sources.count)").foregroundStyle(.secondary) }
                         ForEach(sources) { note in
                             Button { selected = note } label: { SourceRow(note: note) }.buttonStyle(.plain)
@@ -38,6 +51,7 @@ struct TopicGraphView: View {
             #endif
             .searchable(text: $query, prompt: "Find a topic")
             .sheet(item: $selected) { NoteDetailView(note: $0) }
+            .sheet(isPresented: $creatingProject) { ProjectEditor(source: nil, topic: focus) }
         }
     }
 }

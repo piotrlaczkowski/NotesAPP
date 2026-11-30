@@ -6,6 +6,7 @@ actor URLContentExtractor {
     struct ExtractionResult {
         let content: String
         let metadata: ContentMetadata
+        var fullTextPDF = false
     }
     
     func extractContent(from url: URL) async throws -> String {
@@ -51,9 +52,22 @@ actor URLContentExtractor {
     
     /// Enhanced extraction that returns both content and metadata
     /// This method is more efficient as it extracts both from a single fetch when possible
-    func extractContentWithMetadata(from url: URL) async throws -> ExtractionResult {
+    func extractForReview(_ url: URL) async throws -> ExtractionResult {
+        if ["arxiv.org", "www.arxiv.org"].contains(url.host?.lowercased()), url.path.hasPrefix("/abs/"),
+           var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            parts.path = "/pdf/" + String(url.path.dropFirst(5))
+            parts.query = nil
+            parts.fragment = nil
+            if let pdf = parts.url, let result = try? await extractContentWithMetadata(from: pdf, refresh: true) { return result }
+            try Task.checkCancellation()
+        }
+        return try await extractContentWithMetadata(from: url, refresh: true)
+    }
+
+    func extractContentWithMetadata(from url: URL, refresh: Bool = false) async throws -> ExtractionResult {
         // Fetch once and extract both content and metadata
         var request = URLRequest(url: url)
+        if refresh { request.cachePolicy = .reloadIgnoringLocalCacheData }
         request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15", forHTTPHeaderField: "User-Agent")
         request.setValue("text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
         request.timeoutInterval = 30.0
@@ -99,7 +113,8 @@ actor URLContentExtractor {
             if let pdfText = PDFExtractor.extractText(from: data), !pdfText.isEmpty {
                 return ExtractionResult(
                     content: pdfText,
-                    metadata: createBasicMetadata(from: url)
+                    metadata: createBasicMetadata(from: url),
+                    fullTextPDF: true
                 )
             } else {
                 // For ArXiv PDFs, suggest using the abstract page instead

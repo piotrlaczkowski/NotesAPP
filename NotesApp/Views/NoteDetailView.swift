@@ -8,13 +8,14 @@ struct NoteDetailView: View {
     @State private var related: Note?
     @State private var issue: String?
     @State private var working = false
+    @State private var reviewing = false
     @State private var addingTag = false
     @State private var newTag = ""
 
     private var current: Note { state.notes.first { $0.id == note.id } ?? note }
     var body: some View {
         let n = current
-        let brief = n.captureStage == .curated ? nil : n.wikiBrief
+        let brief = n.displayedWikiBrief
         let connections = Array(KnowledgeIndex.related(to: n, in: state.notes).prefix(5))
         NavigationStack {
             ScrollView {
@@ -37,6 +38,12 @@ struct NoteDetailView: View {
                         Label("Link saved. Waiting to read the source.", systemImage: "clock")
                         Button("Retry reading") { run { await state.retry(n.id) } }
                     }
+                    Button { reviewing = true } label: { Label("Re-evaluate with AI", systemImage: "sparkles") }
+                        .buttonStyle(.borderedProminent).tint(n.sourceTint).disabled(n.syncStatus == .conflict)
+                    if let assessment = n.assessment {
+                        Text("Reviewed \(assessment.date.formatted(date: .abbreviated, time: .omitted)) · \(assessment.model)")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     if let model = brief?.model { Label("Wiki brief · " + model, systemImage: "sparkles").font(.caption).foregroundStyle(.secondary) }
                     detail("Summary", brief?.summary.nonEmpty ?? n.summary.nonEmpty)
                     detail("Main contribution", brief?.contribution.nonEmpty ?? n.whatIsIt)
@@ -48,9 +55,12 @@ struct NoteDetailView: View {
                             ForEach(Array(insights.enumerated()), id: \.offset) { _, text in Text("•  " + text).textSelection(.enabled) }
                         }
                     }
+                    detail("Evidence", n.assessment?.evidence.map { "•  " + $0 }.joined(separator: "\n"))
+                    detail("Limitations", n.assessment?.limitations.map { "•  " + $0 }.joined(separator: "\n"))
                     detail("Applications", n.potentialApplications.nonEmpty)
                     detail("Impact", n.impactStatement.nonEmpty)
                     detail(n.projectID == nil ? "My note" : "Research report", n.url == nil ? n.content : n.annotation)
+                    if n.url == nil { detail("My annotation", n.annotation) }
                     if let citations = n.citations, !citations.isEmpty {
                         Text("Sources cited").font(.headline)
                         ForEach(Array(citations.enumerated()), id: \.offset) { i, citation in
@@ -58,9 +68,6 @@ struct NoteDetailView: View {
                                 Link("[\(i + 1)]  " + citation.title, destination: url)
                             }
                         }
-                    }
-                    if (n.captureStage == .extracted || n.captureStage == nil), !n.content.isEmpty, brief?.model == nil, UserDefaults.standard.bool(forKey: "useGemini") {
-                        Button("Generate research brief") { run { try await state.generateBrief(for: n) } }
                     }
                     if let issue = state.analysisIssue, issue.hasPrefix(n.title + ":") { Text(issue).font(.caption).foregroundStyle(.secondary) }
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -99,6 +106,9 @@ struct NoteDetailView: View {
                 ToolbarItemGroup(placement: .primaryAction) {
                     Button("Edit") { editing = n }
                     Menu {
+                        Button { run { try await state.togglePin(n) } } label: {
+                            Label(n.isPinned == true ? "Unpin source" : "Pin for reading", systemImage: n.isPinned == true ? "pin.slash" : "pin")
+                        }
                         Button("Add tag") { newTag = ""; addingTag = true }
                         let projects = state.notes.filter { $0.project != nil && $0.archived != true }
                         if !projects.isEmpty {
@@ -125,6 +135,7 @@ struct NoteDetailView: View {
                 Button("Add") { addTags(newTag.components(separatedBy: ","), to: n) }
                 Button("Cancel", role: .cancel) {}
             }
+            .sheet(isPresented: $reviewing) { BriefReviewView(source: n) }
             .sheet(item: $editing) { EditSourceView(note: $0) }
             .sheet(item: $related) { NoteDetailView(note: $0) }
         }.disabled(working)
@@ -169,7 +180,11 @@ private struct EditSourceView: View {
                 TextField("Summary", text: $note.summary, axis: .vertical)
                 TextField("Main contribution", text: Binding(get: { note.whatIsIt ?? "" }, set: { note.whatIsIt = $0 }), axis: .vertical)
                 TextField("Why keep it", text: Binding(get: { note.whyAdvantageous ?? "" }, set: { note.whyAdvantageous = $0 }), axis: .vertical)
-                TextField("My note", text: Binding(get: { note.annotation ?? "" }, set: { note.annotation = $0 }), axis: .vertical)
+                if note.url == nil {
+                    TextField(note.projectID == nil ? "Note text" : "Research report", text: $note.content, axis: .vertical)
+                        .lineLimit(4...12)
+                }
+                TextField(note.url == nil ? "My annotation" : "My note", text: Binding(get: { note.annotation ?? "" }, set: { note.annotation = $0.nonEmpty }), axis: .vertical)
                 TagEditorView(tags: $note.tags)
                 if let problem { Text(problem).foregroundStyle(.red) }
             }.formStyle(.grouped).navigationTitle("Edit source")

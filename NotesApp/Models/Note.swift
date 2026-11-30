@@ -29,6 +29,8 @@ struct Note: Identifiable, Codable, Equatable {
     var citations: [ResearchCitation]?
     var researchSlot: String?
     var researchRequest: String?
+    var isPinned: Bool?
+    var assessment: SourceAssessment?
 
     init(
         id: UUID = UUID(),
@@ -69,7 +71,7 @@ struct Note: Identifiable, Codable, Equatable {
     enum CodingKeys: String, CodingKey {
         case id, title, summary, content, url, tags, category
         case whatIsIt, whyAdvantageous, keyInsights, potentialApplications, impactStatement
-        case dateCreated, dateModified, syncStatus, annotation, captureStage, archived, remote, wikiBrief, manualTags, project, projectID, citations, researchSlot, researchRequest
+        case dateCreated, dateModified, syncStatus, annotation, captureStage, archived, remote, wikiBrief, manualTags, project, projectID, citations, researchSlot, researchRequest, isPinned, assessment
     }
 
     init(from decoder: Decoder) throws {
@@ -101,6 +103,8 @@ struct Note: Identifiable, Codable, Equatable {
         citations = try container.decodeIfPresent([ResearchCitation].self, forKey: .citations)
         researchSlot = try container.decodeIfPresent(String.self, forKey: .researchSlot)
         researchRequest = try container.decodeIfPresent(String.self, forKey: .researchRequest)
+        isPinned = try container.decodeIfPresent(Bool.self, forKey: .isPinned)
+        assessment = try container.decodeIfPresent(SourceAssessment.self, forKey: .assessment)
     }
 }
 
@@ -121,6 +125,8 @@ struct NoteAnalysis: Codable {
     let keyInsights: [String]       // 3-5 main takeaways
     let potentialApplications: String   // How to apply this
     let impactStatement: String     // Why this matters
+    let evidence: [String]
+    let limitations: [String]
 
     // Custom init with default values for backwards compatibility
     init(
@@ -132,7 +138,9 @@ struct NoteAnalysis: Codable {
         whyAdvantageous: String? = nil,
         keyInsights: [String] = [],
         potentialApplications: String = "",
-        impactStatement: String = ""
+        impactStatement: String = "",
+        evidence: [String] = [],
+        limitations: [String] = []
     ) {
         self.title = title
         self.summary = summary
@@ -143,12 +151,14 @@ struct NoteAnalysis: Codable {
         self.keyInsights = keyInsights
         self.potentialApplications = potentialApplications
         self.impactStatement = impactStatement
+        self.evidence = evidence
+        self.limitations = limitations
     }
 
     // Custom Codable for backward compat (these fields may be nil/missing in older data)
     enum CodingKeys: String, CodingKey {
         case title, summary, tags, category
-        case whatIsIt, whyAdvantageous, keyInsights, potentialApplications, impactStatement
+        case whatIsIt, whyAdvantageous, keyInsights, potentialApplications, impactStatement, evidence, limitations
     }
 
     init(from decoder: Decoder) throws {
@@ -162,6 +172,8 @@ struct NoteAnalysis: Codable {
         keyInsights = try container.decodeIfPresent([String].self, forKey: .keyInsights) ?? []
         potentialApplications = try container.decodeIfPresent(String.self, forKey: .potentialApplications) ?? ""
         impactStatement = try container.decodeIfPresent(String.self, forKey: .impactStatement) ?? ""
+        evidence = try container.decodeIfPresent([String].self, forKey: .evidence) ?? []
+        limitations = try container.decodeIfPresent([String].self, forKey: .limitations) ?? []
     }
 }
 
@@ -188,6 +200,34 @@ struct WikiBrief: Codable, Equatable {
 
 extension Note {
     var needsExtraction: Bool { captureStage == .queued || captureStage == .queuedEdited }
+    var displayedWikiBrief: WikiBrief? { captureStage == .curated || assessment != nil ? nil : wikiBrief }
+
+    func evaluated(with analysis: NoteAnalysis, text: String, model: String, at date: Date = Date()) -> Note {
+        var result = self
+        result.title = analysis.title.nonEmpty ?? title
+        result.summary = analysis.summary
+        result.content = text
+        let keptTags = manualTags ?? (captureStage == nil || captureStage == .curated ? tags : [])
+        result.manualTags = keptTags
+        result.tags = KnowledgeIndex.tags(keptTags + analysis.tags)
+        if url != nil { result.category = analysis.category ?? category }
+        result.whatIsIt = analysis.whatIsIt
+        result.whyAdvantageous = analysis.whyAdvantageous
+        result.keyInsights = analysis.keyInsights
+        result.potentialApplications = analysis.potentialApplications
+        result.impactStatement = analysis.impactStatement
+        result.assessment = SourceAssessment(model: model, date: date, evidence: analysis.evidence, limitations: analysis.limitations)
+        result.wikiBrief = nil
+        result.captureStage = .enriched
+        return result
+    }
+}
+
+struct SourceAssessment: Codable, Equatable {
+    let model: String
+    let date: Date
+    let evidence: [String]
+    let limitations: [String]
 }
 
 struct ResearchProject: Codable, Equatable {

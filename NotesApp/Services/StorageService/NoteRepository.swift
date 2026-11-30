@@ -180,6 +180,8 @@ actor NoteRepository {
         copy.citations = snapshot.citations
         copy.researchSlot = snapshot.researchSlot
         copy.researchRequest = snapshot.researchRequest
+        copy.isPinned = snapshot.isPinned
+        copy.assessment = snapshot.assessment
         copy.annotation = snapshot.annotation
         copy.captureStage = snapshot.captureStage
         copy.archived = snapshot.archived

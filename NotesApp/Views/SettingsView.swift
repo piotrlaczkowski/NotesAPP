@@ -82,9 +82,7 @@ struct SettingsView: View {
                         if viewModel.useGemini {
                             SecureField("Gemini API Key", text: $viewModel.geminiApiKey)
                                 .textContentType(.password)
-                                .onChange(of: viewModel.geminiApiKey) { _, _ in
-                                    viewModel.updateGeminiConfig()
-                                }
+                            Button("Save Gemini key") { viewModel.saveGeminiKey() }
                             
                             Link("Get API Key", destination: URL(string: "https://aistudio.google.com/app/apikey")!)
                                 .font(.caption)
@@ -248,7 +246,7 @@ struct SettingsView: View {
                         HStack {
                             Text("Version")
                             Spacer()
-                            Text("1.0.0")
+                            Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
                                 .foregroundColor(.secondary)
                         }
                     }
@@ -337,13 +335,8 @@ class SettingsViewModel: ObservableObject {
             UserDefaults.standard.set(useGemini, forKey: "useGemini")
         }
     }
-    @Published var geminiApiKey: String {
-        didSet {
-            if geminiApiKey.isEmpty { _ = KeychainHelper.delete(forKey: "gemini_api_key") }
-            else { _ = KeychainHelper.save(geminiApiKey, forKey: "gemini_api_key") }
-        }
-    }
-    
+    @Published var geminiApiKey: String
+
     private let modelDownloader = ModelDownloader.shared
     private let llmManager = LLMManager.shared
     
@@ -352,6 +345,15 @@ class SettingsViewModel: ObservableObject {
         self.geminiApiKey = KeychainHelper.geminiKey
     }
     
+    func saveGeminiKey() {
+        guard KeychainHelper.setGeminiKey(geminiApiKey.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            errorMessage = "Keychain could not save the Gemini key."
+            showError = true
+            return
+        }
+        updateGeminiConfig()
+    }
+
     func updateGeminiConfig() {
         llmManager.refreshGeminiConfig()
     }

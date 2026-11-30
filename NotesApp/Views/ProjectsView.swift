@@ -21,7 +21,9 @@ struct ProjectsView: View {
                 }
             }
             .overlay {
-                if projects.isEmpty {
+                if projects.isEmpty && archived {
+                    ContentUnavailableView("No archived projects", systemImage: "archivebox")
+                } else if projects.isEmpty {
                     ContentUnavailableView {
                         Label("Collect a topic in one place", systemImage: "folder")
                     } description: {
@@ -41,40 +43,47 @@ struct ProjectsView: View {
     }
 }
 
-private struct ProjectDetail: View {
+struct ProjectDetail: View {
     let id: UUID
     @EnvironmentObject private var state: AppState
     @State private var editing: Note?
     @State private var selected: Note?
-    @State private var message = ""
+    @State private var issue: String?
+    @State private var submitting = false
+    @AppStorage("autoSyncEnabled") private var automatic = true
     var body: some View {
         Group {
             if let note = state.notes.first(where: { $0.id == id }), let plan = note.project {
                 let sources = KnowledgeIndex.projectSources(note, in: state.notes)
+                let pending = KnowledgeIndex.pendingRequest(for: note, in: state.notes)
+                let watching = automatic && note.syncStatus == .synced ? pending : nil
                 List {
                     Section {
                         Text(plan.question).font(.system(.title2, design: .serif))
                         Text(note.tags.map { "#" + $0 }.joined(separator: "  ")).foregroundStyle(.indigo)
                         Label(plan.cadence.label + (plan.discover ? " · Library and web" : " · Library only"), systemImage: "calendar")
                             .font(.subheadline)
-                        HStack {
-                            Button("Capture source") { state.openCapture(tags: note.tags) }.buttonStyle(.borderedProminent)
-                            Button("Run deep dive") {
-                                Task {
-                                    var updated = note
-                                    updated.project?.requestID = UUID()
-                                    do {
-                                        try await NoteRepository.shared.save(updated)
-                                        await state.reload()
-                                        await state.sync()
-                                        message = await NoteRepository.shared.fetch(id: id)?.syncStatus == .synced
-                                            ? "Request synced. The report will appear here after GitHub finishes."
-                                            : "Request saved on this device. It will run after the project syncs to GitHub."
-                                    } catch { message = error.localizedDescription }
+                        if note.archived == true {
+                            Label("Research paused", systemImage: "pause.circle")
+                        } else {
+                            HStack {
+                                Button("Capture source") { state.openCapture(tags: note.tags) }.buttonStyle(.borderedProminent)
+                                if pending == nil {
+                                    Button("Run deep dive") { submit(note) }
+                                        .buttonStyle(.bordered).disabled(submitting || state.syncInProgress)
+                                } else {
+                                    Button(note.syncStatus == .synced ? "Check for findings" : "Sync request") {
+                                        Task { await state.sync() }
+                                    }.buttonStyle(.bordered).disabled(state.syncInProgress)
                                 }
-                            }.buttonStyle(.bordered).disabled(state.syncInProgress)
+                            }
                         }
-                        if !message.isEmpty { Text(message).font(.caption).foregroundStyle(.secondary) }
+                        if pending != nil {
+                            Label(note.syncStatus == .synced ? "Research requested on GitHub" : "Research request saved on this device", systemImage: "clock")
+                                .font(.caption).foregroundStyle(.secondary)
+                            if note.syncStatus != .synced, let status = state.syncMessage { Text(status).font(.caption) }
+                        }
+                        if let issue { Text(issue).font(.caption).foregroundStyle(.red) }
                     }
                     Section("Deep dives") {
                         let findings = sources.filter { $0.projectID == id }
@@ -88,14 +97,38 @@ private struct ProjectDetail: View {
                     }
                 }.navigationTitle(note.title)
                     .toolbar { ToolbarItem(placement: .primaryAction) { Button("Edit project") { editing = note } } }
+                    .refreshable { await state.sync() }
+                    .task(id: watching) {
+                        guard watching != nil else { return }
+                        // Watch while this project is open. Manual refresh remains available after the wait.
+                        for _ in 0..<12 {
+                            do { try await Task.sleep(for: .seconds(30)) } catch { return }
+                            await state.autoSync(force: true)
+                        }
+                    }
             }
         }
         .sheet(item: $editing) { ProjectEditor(source: $0) }
         .sheet(item: $selected) { NoteDetailView(note: $0) }
     }
+
+    private func submit(_ note: Note) {
+        submitting = true
+        issue = nil
+        Task {
+            defer { submitting = false }
+            var updated = note
+            updated.project?.requestID = UUID()
+            do {
+                try await NoteRepository.shared.save(updated)
+                await state.reload()
+                await state.sync()
+            } catch { issue = error.localizedDescription }
+        }
+    }
 }
 
-private struct ProjectEditor: View {
+struct ProjectEditor: View {
     let source: Note?
     @EnvironmentObject private var state: AppState
     @Environment(\.dismiss) private var dismiss
@@ -108,10 +141,10 @@ private struct ProjectEditor: View {
     @State private var error: String?
     @State private var saving = false
 
-    init(source: Note?) {
+    init(source: Note?, topic: String? = nil) {
         self.source = source
-        _title = State(initialValue: source?.title ?? "")
-        _tags = State(initialValue: source?.tags.joined(separator: ", ") ?? "")
+        _title = State(initialValue: source?.title ?? topic ?? "")
+        _tags = State(initialValue: source?.tags.joined(separator: ", ") ?? topic ?? "")
         _question = State(initialValue: source?.project?.question ?? "")
         _cadence = State(initialValue: source?.project?.cadence ?? .manual)
         _discover = State(initialValue: source?.project?.discover ?? false)
@@ -126,7 +159,7 @@ private struct ProjectEditor: View {
                     TextField("Tags, separated by commas", text: $tags)
                 }
                 Section("Deep dive") {
-                    TextField("What do you want to understand?", text: $question, axis: .vertical).lineLimit(2...5)
+                    TextField("Research question (optional)", text: $question, axis: .vertical).lineLimit(2...5)
                     Picker("Schedule", selection: $cadence) { ForEach(ResearchCadence.allCases, id: \.self) { Text($0.label).tag($0) } }
                     Toggle("Discover papers and GitHub repos", isOn: $discover)
                     if discover {
@@ -162,7 +195,7 @@ private struct ProjectEditor: View {
                             note.title = name
                             note.tags = topics.isEmpty ? [name] : topics
                             note.manualTags = note.tags
-                            note.summary = question.trimmingCharacters(in: .whitespacesAndNewlines)
+                            note.summary = question.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty ?? "What are the main contributions, evidence and open questions about \(name)?"
                             note.project = ResearchProject(question: note.summary, cadence: cadence, discover: discover, requestID: source?.project?.requestID, searchQuery: searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty)
                             do {
                                 try await NoteRepository.shared.save(note)
@@ -172,7 +205,7 @@ private struct ProjectEditor: View {
                             } catch { self.error = error.localizedDescription }
                             saving = false
                         }
-                    }.disabled(saving || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }.disabled(saving || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
         }

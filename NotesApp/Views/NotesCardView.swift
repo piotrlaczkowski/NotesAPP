@@ -3,324 +3,98 @@ import SwiftUI
 struct NotesCardView: View {
     let note: Note
     let onTap: () -> Void
-    
+    let onPin: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var hovering = false
+
     var body: some View {
-        let buttonContent = VStack(alignment: .leading, spacing: 16) {
-                // Header with category and sync status
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        if let category = note.category {
-                            LocalCardCategoryBadge(category: category)
-                        }
-                        
-                        Text(note.title)
-                            .font(.system(size: 17, weight: .bold, design: .rounded))
-                            .foregroundColor(.primary)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
+        let color = note.sourceTint
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let category = KnowledgeIndex.normalize(note.category ?? "")
+        let topics = Array(KnowledgeIndex.topics(note).filter { $0 != category }.prefix(2))
+        ZStack(alignment: .topTrailing) {
+            Button(action: onTap) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label(note.category ?? "Source", systemImage: note.sourceIcon)
+                        .font(.caption.weight(.semibold)).foregroundStyle(color)
+                        .padding(.trailing, 32)
+                    Text(note.title)
+                        .font(.system(.title3, design: .serif).weight(.semibold))
+                        .foregroundStyle(.primary).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                    if let summary = note.displayedWikiBrief?.summary.nonEmpty ?? note.summary.nonEmpty ?? note.annotation?.nonEmpty {
+                        Text(summary).font(.subheadline).foregroundStyle(.secondary).lineLimit(3)
                     }
-                    
-                    Spacer()
-                    
-                    LocalCardSyncStatusBadge(status: note.syncStatus)
-                }
-                
-                // Summary
-                Text(note.summary)
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
-                    .lineLimit(3)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                
-                // Why Read This - Impact Statement (shown when available)
-                if !note.impactStatement.isEmpty {
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: "lightbulb.fill")
-                            .font(.caption)
-                            .foregroundColor(.yellow)
-                        Text(note.impactStatement)
-                            .font(.caption)
-                            .fontWeight(.medium)
-                            .foregroundColor(.primary.opacity(0.9))
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(Color.yellow.opacity(0.12))
-                    )
-                } else if let why = note.whyAdvantageous, !why.isEmpty {
-                    // Fallback to whyAdvantageous if no impact statement
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: "star.fill")
-                            .font(.caption)
-                            .foregroundColor(.orange)
-                        Text(why)
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8)
-                            .fill(Color.orange.opacity(0.08))
-                    )
-                }
-
-                // Key Insights badges (if available)
-                if !note.keyInsights.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(note.keyInsights.prefix(3), id: \.self) { insight in
-                                Text("• \(insight)")
-                                    .font(.caption2)
-                                    .foregroundColor(.blue.opacity(0.9))
-                                    .lineLimit(1)
+                    if !topics.isEmpty {
+                        HStack(spacing: 5) {
+                            ForEach(topics, id: \.self) { tag in
+                                Text("#" + tag).font(.caption2.weight(.medium)).lineLimit(1)
+                                    .padding(.horizontal, 7).padding(.vertical, 3)
+                                    .background(color.opacity(0.09), in: Capsule())
                             }
+                        }.foregroundStyle(color)
+                    }
+                    HStack(spacing: 6) {
+                        if let host = note.url?.host { Text(host.replacingOccurrences(of: "www.", with: "")).lineLimit(1); Text("·") }
+                        Text(note.dateCreated, format: .dateTime.month(.abbreviated).day().year())
+                        Spacer(minLength: 3)
+                        if note.syncStatus != .synced {
+                            Image(systemName: note.syncStatus == .conflict ? "exclamationmark.triangle" : "icloud.and.arrow.up")
+                                .accessibilityLabel(note.syncStatus == .conflict ? "Sync conflict" : "Pending backup")
                         }
-                    }
+                    }.font(.caption2).foregroundStyle(.secondary).padding(.top, 2)
                 }
-
-                // Tags
-                if !note.tags.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(note.tags.prefix(4), id: \.self) { tag in
-                                TagView(text: tag)
-                            }
-                            if note.tags.count > 4 {
-                                Text("+\(note.tags.count - 4)")
-                                    .font(.caption2)
-                                    .fontWeight(.medium)
-                                    .foregroundColor(.secondary)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background(Color.secondary.opacity(0.15))
-                                    .clipShape(Capsule())
-                            }
-                        }
-                        .padding(.horizontal, 2)
-                    }
+                .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).padding(17)
+                .background {
+                    shape.fill(.background)
+                    shape.fill(LinearGradient(colors: [color.opacity(hovering ? 0.19 : 0.14), color.opacity(0.035)], startPoint: .topLeading, endPoint: .bottomTrailing))
                 }
-                
-                // Footer with URL and date
-                HStack(alignment: .center) {
-                    if let url = note.url {
-                        HStack(spacing: 6) {
-                            Image(systemName: "link")
-                                .font(.caption2)
-                                .foregroundColor(.blue.opacity(0.8))
-                            Text(url.host ?? "URL")
-                                .font(.caption)
-                                .fontWeight(.medium)
-                                .lineLimit(1)
-                                .foregroundColor(.blue)
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Color.blue.opacity(0.1))
-                        .clipShape(Capsule())
-                    }
-                    
-                    Spacer()
-                    
-                    HStack(spacing: 4) {
-                        Image(systemName: "clock")
-                            .font(.caption2)
-                            .foregroundColor(.secondary.opacity(0.7))
-                        Text(note.dateCreated, style: .relative)
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                }
+                .overlay(alignment: .leading) { Rectangle().fill(color.opacity(0.8)).frame(width: 3).accessibilityHidden(true) }
+                .clipShape(shape)
+                .overlay { shape.strokeBorder(color.opacity(hovering ? 0.52 : 0.24), lineWidth: 1) }
+                .contentShape(shape)
             }
-            .padding(cardPadding)
-            .background(
-                RoundedRectangle(cornerRadius: cardCornerRadius)
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                Color.systemBackground,
-                                Color.systemBackground.opacity(0.98)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .shadow(color: Color.black.opacity(0.08), radius: 20, x: 0, y: 8)
-                    .shadow(color: Color.blue.opacity(0.04), radius: 12, x: 0, y: 4)
-            )
-            .overlay(
-                // Category color stripe on the left edge
-                HStack(spacing: 0) {
-                    Rectangle()
-                        .fill(categoryStripeColor)
-                        .frame(width: 4)
-                    
-                    Spacer()
-                }
-                .clipShape(RoundedRectangle(cornerRadius: cardCornerRadius))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: cardCornerRadius)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [
-                                Color.blue.opacity(0.12),
-                                Color.purple.opacity(0.06),
-                                Color.blue.opacity(0.03)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 1
-                    )
-            )
-        
-        #if os(macOS)
-        return Button {
-            onTap()
-        } label: {
-            buttonContent
+            .buttonStyle(CardButtonStyle())
+            .accessibilityIdentifier("source-" + note.id.uuidString)
+            .accessibilityLabel([note.title, note.category, note.url?.host].compactMap { $0 }.joined(separator: ", "))
+
+            Button(action: onPin) {
+                Image(systemName: note.isPinned == true ? "pin.fill" : "pin")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(note.isPinned == true ? color : .secondary)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(note.isPinned == true ? "Unpin " + note.title : "Pin " + note.title)
+            .help(note.isPinned == true ? "Unpin source" : "Pin for reading")
         }
-        .buttonStyle(CardButtonStyle())
-        #else
-        return Button(action: onTap) {
-            buttonContent
-        }
-        .buttonStyle(CardButtonStyle())
-        #endif
-    }
-    
-    private var cardPadding: CGFloat {
-        #if os(macOS)
-        return 24
-        #else
-        return 20
-        #endif
-    }
-    
-    private var cardCornerRadius: CGFloat {
-        #if os(macOS)
-        return 16
-        #else
-        return 24
-        #endif
-    }
-    
-    private var categoryStripeColor: Color {
-        guard let category = note.category else {
-            return Color.clear
-        }
-        
-        switch category {
-        case "Research Paper":
-            return .purple
-        case "Code Repository":
-            return .blue
-        case "Tutorial":
-            return .green
-        case "Article":
-            return .orange
-        case "Documentation":
-            return .cyan
-        case "News":
-            return .red
-        case "Video":
-            return .pink
-        case "Podcast":
-            return .indigo
-        case "Book":
-            return .brown
-        default:
-            return .gray
-        }
+        .shadow(color: color.opacity(hovering ? 0.16 : 0.05), radius: hovering ? 7 : 3, y: hovering ? 3 : 1)
+        .offset(y: hovering && !reduceMotion ? -2 : 0)
+        .onHover { hovering = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: hovering)
+        .sensoryFeedback(.selection, trigger: note.isPinned == true)
     }
 }
 
 struct CardButtonStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.97 : 1.0)
-            .opacity(configuration.isPressed ? 0.88 : 1.0)
-            .brightness(configuration.isPressed ? -0.05 : 0)
-            .animation(.spring(response: 0.25, dampingFraction: 0.75), value: configuration.isPressed)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.987 : 1)
+            .opacity(configuration.isPressed ? 0.90 : 1)
+            .animation(reduceMotion ? nil : .spring(duration: 0.22, bounce: 0.12), value: configuration.isPressed)
     }
 }
 
-// MARK: - Supporting Views
-private struct LocalCardCategoryBadge: View {
-    let category: String
-    
-    var body: some View {
-        Text(category)
-            .font(.caption2)
-            .fontWeight(.medium)
-            .foregroundColor(categoryColor)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(
-                Capsule()
-                    .fill(categoryColor.opacity(0.15))
-                    .overlay(
-                        Capsule()
-                            .stroke(categoryColor.opacity(0.3), lineWidth: 0.5)
-                    )
-            )
-    }
-    
-    private var categoryColor: Color {
-        switch category {
-        case "Research Paper":
-            return .purple
-        case "Code Repository":
-            return .blue
-        case "Tutorial":
-            return .green
-        case "Article":
-            return .orange
-        case "Documentation":
-            return .cyan
-        case "News":
-            return .red
-        case "Video":
-            return .pink
-        case "Podcast":
-            return .indigo
-        case "Book":
-            return .brown
-        default:
-            return .gray
+extension Note {
+    var sourceTint: Color {
+        switch category?.lowercased() {
+        case "research paper": return .light(Color(hex: "70469C"), dark: Color(hex: "D5AEF4"))
+        case "code repository": return .light(Color(hex: "1A6483"), dark: Color(hex: "86D1E9"))
+        case "article", "book": return .light(Color(hex: "91502D"), dark: Color(hex: "ECB28C"))
+        case "tutorial", "documentation": return .light(Color(hex: "336D54"), dark: Color(hex: "96D9B6"))
+        case "research brief", "personal note": return .light(Color(hex: "80601C"), dark: Color(hex: "E5C479"))
+        case "news", "post", "video", "podcast": return .light(Color(hex: "984B66"), dark: Color(hex: "F3AAC0"))
+        default: return .secondary
         }
-    }
-}
-
-private struct LocalCardSyncStatusBadge: View {
-    let status: SyncStatus
-    
-    var body: some View {
-        Group {
-            switch status {
-            case .synced:
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundColor(.green)
-            case .pending:
-                Image(systemName: "clock.fill")
-                    .foregroundColor(.orange)
-            case .conflict:
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundColor(.red)
-            case .error:
-                Image(systemName: "xmark.circle.fill")
-                    .foregroundColor(.red)
-            }
-        }
-        .font(.caption)
     }
 }

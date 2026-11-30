@@ -63,12 +63,12 @@ def topics_for(source):
     tags = {normalize(t) for t in (source.get("tags") or []) if isinstance(t, str)} - GENERIC - {""}
     title = normalize(source["title"] + " " + source["summary"][:500])
     tags.update(topic for term, topic in CONCEPTS.items() if term in title)
-    tags.update(normalize(t) for t in (source.get("manualTags") or []) if isinstance(t, str) and t.strip())
-    return sorted(tags)[:12] or [normalize(source.get("category") or "Unclassified")]
+    manual = {normalize(t) for t in (source.get("manualTags") or []) if isinstance(t, str) and t.strip()}
+    return sorted(manual.union(sorted(tags)[:12]) - {""}) or [normalize(source.get("category") or "Unclassified")]
 
 
 def local_brief(source):
-    return {"sourceSha": source["sha"], "model": None, "topics": topics_for(source),
+    return {"sourceSha": source["sha"], "model": (source.get("assessment") or {}).get("model"), "topics": topics_for(source),
             "summary": source["summary"] or " ".join(source["source"].split())[:360],
             "contribution": source.get("whatIsIt") or source.get("impactStatement") or "",
             "whyKeep": source.get("whyAdvantageous") or "", "insights": source.get("keyInsights") or []}
@@ -128,7 +128,8 @@ def build(root, key=None, model="gemini-flash-latest", limit=12, analyze=enrich)
     for path, source in sorted(sources.items(), key=lambda pair: str(pair[1].get("created") or pair[1].get("date") or ""), reverse=True):
         cached = old.get(path, {})
         brief = cached if cached.get("sourceSha") == source["sha"] else local_brief(source)
-        if key and (not brief.get("model") or brief["model"] != model) and attempts < limit and source.get("captureStage") not in {"queued", "queuedEdited"}:
+        can_enrich = not source.get("assessment") and source.get("captureStage") not in {"queued", "queuedEdited", "curated"}
+        if key and can_enrich and brief.get("model") != model and attempts < limit:
             attempts += 1
             try:
                 brief = analyze(source, model, key)
@@ -138,6 +139,9 @@ def build(root, key=None, model="gemini-flash-latest", limit=12, analyze=enrich)
                 # A bad key or exhausted quota should not burn through the remaining batch.
                 if getattr(error, "code", None) in (400, 401, 403, 404, 429):
                     attempts = limit
+        pinned_tags = {normalize(t) for t in (source.get("manualTags") or []) if isinstance(t, str) and t.strip()}
+        if pinned_tags:
+            brief = {**brief, "topics": sorted(set(brief["topics"]) | (pinned_tags - {""}))}
         catalog[path] = brief
         for topic in brief["topics"]:
             groups.setdefault(topic, []).append(path)
@@ -163,6 +167,11 @@ def build(root, key=None, model="gemini-flash-latest", limit=12, analyze=enrich)
                 lines += ["", "## " + heading, "", inline(text)]
         if brief["insights"]:
             lines += ["", "## Takeaways", ""] + ["- " + inline(s) for s in brief["insights"]]
+        assessment = source.get("assessment") or {}
+        for field in ("evidence", "limitations"):
+            items = [s for s in assessment.get(field, []) if isinstance(s, str) and s]
+            if items:
+                lines += ["", "## " + field.capitalize(), ""] + ["- " + inline(s) for s in items]
         lines += ["", "## Topics", "", " · ".join(topic_link(t, "../topics/") for t in brief["topics"])]
         related = {}
         for topic in brief["topics"]:
