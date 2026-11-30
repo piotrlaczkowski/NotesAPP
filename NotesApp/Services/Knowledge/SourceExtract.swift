@@ -39,11 +39,17 @@ struct SourceExtract {
     func concepts(title: String, startingWith tags: [String]) -> [String] {
         var result = tags
         var frequency = [String: Int]()
-        let excerpts = [title, title] + Array(sentences.prefix(14))
+        let nounHeads: Set<String> = ["model", "models", "learning", "network", "networks", "training", "system", "systems", "data"]
+        let modifiers: Set<String> = ["fine", "better", "new", "small", "large", "higher", "lower", "different", "same", "many", "more", "fewer", "prior", "first", "second"]
+        let excerpts = [title] + Array(sentences.prefix(18))
         for excerpt in excerpts {
-            let tokens = KnowledgeIndex.normalize(excerpt).split(separator: " ").map(String.init)
-            for pair in zip(tokens, tokens.dropFirst()) where ResearchGraph.informativeWord(pair.0) && ResearchGraph.informativeWord(pair.1) && pair.0 != pair.1 {
-                frequency[pair.0 + " " + pair.1, default: 0] += 1
+            let text = excerpt.lowercased().replacingOccurrences(of: "‑", with: "-").replacingOccurrences(of: "–", with: "-")
+            let tokens = text.split { !$0.isLetter && !$0.isNumber && $0 != "-" }
+                .map { String($0).trimmingCharacters(in: CharacterSet(charactersIn: "-")) }
+            for (a, b) in zip(tokens, tokens.dropFirst()) {
+                guard ResearchGraph.informativeWord(a), (ResearchGraph.informativeWord(b) || nounHeads.contains(b)),
+                      !modifiers.contains(a), !modifiers.contains(b), a != b else { continue }
+                frequency[a + " " + b, default: 0] += 1
             }
         }
         let ranked = frequency.keys.filter { frequency[$0]! > 1 }.sorted {

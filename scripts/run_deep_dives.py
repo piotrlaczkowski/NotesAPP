@@ -120,7 +120,14 @@ def run(root, now, key=None, model="gemini-flash-latest", remote_name="", search
             if wanted.isdisjoint(set(topics_for(other)) | {normalize(t) for t in other.get("tags", []) or []}):
                 continue
             link = other.get("url") or (f"https://github.com/{remote_name}/blob/{quote(branch, safe='')}/{quote(path)}" if remote_name else None)
-            item = citation(other["title"], link, other["summary"] or other["source"])
+            assessment = other.get("assessment") or {}
+            guide = assessment.get("guide") or {}
+            context = [other["summary"] or other["source"][:650], guide.get("method"), guide.get("addedValue")]
+            for field in ("evidence", "limitations"):
+                facts = [v for v in (assessment.get(field) or []) if isinstance(v, str)]
+                if facts:
+                    context.append(field.capitalize() + ": " + " ".join(facts[:2]))
+            item = citation(other["title"], link, " ".join(v for v in context if isinstance(v, str) and v))
             if item:
                 evidence.append(item)
             if len(evidence) >= 8:

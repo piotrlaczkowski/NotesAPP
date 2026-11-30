@@ -121,7 +121,7 @@ struct NotebookPaper: View {
         let file = directory.appendingPathComponent((title.nonEmpty ?? "notebook") + "-" + note.id.uuidString.prefix(8) + ".png")
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        let revision = "NotesApp notebook 2 " + (try SHA256.hash(data: encoder.encode(note))).map { String(format: "%02x", $0) }.joined()
+        let revision = "NotesApp notebook 3 " + (try SHA256.hash(data: encoder.encode(note))).map { String(format: "%02x", $0) }.joined()
         if FileManager.default.fileExists(atPath: file.path), let source = CGImageSourceCreateWithURL(file as CFURL, nil),
            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any],
            let png = properties[kCGImagePropertyPNGDictionary as String] as? [String: Any],

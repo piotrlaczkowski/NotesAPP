@@ -37,10 +37,11 @@ struct SourceNotebook {
         }
         let facts = note.assessment?.evidence ?? wiki?.evidence ?? []
         let shown = Set(candidates.compactMap { $0.1 })
-        let extracts = extract.results.filter { !shown.contains($0) }
-        evidence = (facts.isEmpty ? extracts : facts).map { Self.shorten($0, to: 225) }
         let savedLimits = note.assessment?.limitations ?? wiki?.limitations ?? []
-        limitations = (savedLimits.isEmpty ? extract.limitations : savedLimits).map { Self.shorten($0, to: 225) }
+        let limits = savedLimits.isEmpty ? extract.limitations : savedLimits
+        let extracts = extract.results.filter { !shown.contains($0) && !limits.contains($0) }
+        evidence = (facts.isEmpty ? extracts : facts).map { Self.shorten($0, to: 225) }
+        limitations = limits.map { Self.shorten($0, to: 225) }
         nextSteps = (guide?.nextSteps ?? []).map { Self.shorten($0, to: 225) }
         openQuestions = (guide?.openQuestions ?? []).map { Self.shorten($0, to: 225) }
         sourceRecommendation = extract.recommendation.map { Self.shorten($0, to: 225) }
