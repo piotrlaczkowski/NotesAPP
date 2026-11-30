@@ -15,7 +15,8 @@ def sim(*args, check=True):
 
 def check(device, bundle):
     sim("install", device, str(bundle))
-    group = Path(sim("get_app_container", device, APP, "group." + APP))
+    groups = dict(line.split("\t", 1) for line in sim("get_app_container", device, APP, "groups").splitlines())
+    group = Path(groups["group." + APP])
     data = Path(sim("get_app_container", device, APP, "data")) / "Documents/Notes/notes.json"
     inbox = group / "CaptureInbox"
     inbox.mkdir(parents=True, exist_ok=True)
