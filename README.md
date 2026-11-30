@@ -28,7 +28,7 @@ A project can run on demand, daily, weekly, or monthly. **Run deep dive** sends 
 
 ## GitHub and Gemini
 
-The default library is **piotrlaczkowski/LibrarianAPP**, a public repository. Captures synced there are public. To use another library, change the owner, repository and branch in **Settings**. Public sources can be restored without signing in. To back up changes, save a fine-grained GitHub token with **Contents → Read and write** for the selected repository on each device. The device keeps pending changes across relaunches. Concurrent edits offer **Keep both versions** in the source reader.
+The default library is **piotrlaczkowski/LibrarianAPP**, a public repository. Captures synced there are public. To use another library, change the owner, repository and branch in **Settings**. Public sources can be restored without signing in. To back up changes, save a fine-grained GitHub token with **Contents → Read and write** for the selected repository. On a Mac already signed in with GitHub CLI, **Settings → Use this Mac’s GitHub CLI login** reuses that account for sync. The device keeps pending changes across relaunches. Concurrent edits offer **Keep both versions** in the source reader.
 
 Enable **Use Gemini on this device** and save a Gemini API key to generate briefs and cited answers. Credentials live in Keychain. Source reading, searching and topic browsing work without a key. The app reads up to 180,000 characters from a source and records a link even when the page requires sign-in or a connection.
 
@@ -40,7 +40,7 @@ To install the same automation in a different data repository, copy [the two wor
 
 Requires macOS 14+, Xcode with the macOS and iOS SDKs, and XcodeGen. Run `make install-mac` and open **/Applications/NotesAppMac.app**. The installer copies an existing Documents library into Application Support and backs up the previous app and data. For an existing library installed from a ZIP, use **Settings → Import a notes.json backup** to restore missing notes from the older Documents/Notes folder.
 
-Mac data is stored in `~/Library/Application Support/NotesApp/Notes/`. The current library and its last known good version are separate files. The app opens local data first and checks the network in the background. A malformed library is preserved for recovery.
+Mac data is stored in `~/Library/Application Support/NotesApp/Notes/`. The current library and its last known good version are separate files. The app opens local data first and checks the network in the background. Background reads skip locked Keychain entries. If a rebuilt Mac app needs access to a saved credential, reconnect it in Settings. A malformed library is preserved for recovery.
 
 ## Install on iPhone
 

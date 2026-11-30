@@ -101,7 +101,13 @@ enum RepositoryError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .notConfigured: return "Choose a GitHub owner, repository and branch in Settings."
-        case .readOnly: return "Your captures are saved on this device. Add a GitHub token with Contents write access in Settings to back them up."
+        case .readOnly:
+            #if os(macOS)
+            if UserDefaults.standard.bool(forKey: GitHubAuth.cliPreference) {
+                return "Your captures are saved on this Mac. Sign in to github.com with gh, or choose a GitHub token in Settings, to back them up."
+            }
+            #endif
+            return "Your captures are saved on this device. Add a GitHub token with Contents write access in Settings to back them up."
         case .invalidNote(let path): return "Could not read the source at \(path)."
         case .conflicted: return "A source changed on both devices. Open its sync conflict in the library to keep both versions."
         case .foreignRepository: return "Some edits belong to a different repository. Select their original repository to sync them."

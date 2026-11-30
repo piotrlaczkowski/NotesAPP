@@ -3,18 +3,40 @@ import Security
 
 enum KeychainHelper {
     static let service = "com.notesapp"
-    
+    #if os(macOS)
+    private static let accessLock = NSLock()
+    #endif
+
+    private static func access(silently: Bool, _ operation: () -> OSStatus) -> OSStatus {
+        #if os(macOS)
+        // The legacy login keychain ignores the SecItem authentication UI option for some ACLs.
+        // Serialize the process-wide interaction setting with explicit edits in Settings.
+        accessLock.lock()
+        defer { accessLock.unlock() }
+        if silently {
+            var previous: DarwinBoolean = false
+            guard SecKeychainGetUserInteractionAllowed(&previous) == errSecSuccess,
+                  SecKeychainSetUserInteractionAllowed(false) == errSecSuccess else { return errSecInteractionNotAllowed }
+            defer { SecKeychainSetUserInteractionAllowed(previous.boolValue) }
+            return operation()
+        }
+        #endif
+        return operation()
+    }
+
     static func save(_ value: String, forKey key: String) -> Bool {
         guard let data = value.data(using: .utf8) else { return false }
         
         let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                     kSecAttrService as String: service, kSecAttrAccount as String: key]
         let changes = [kSecValueData as String: data]
-        let status = SecItemUpdate(query as CFDictionary, changes as CFDictionary)
-        if status == errSecItemNotFound {
-            return SecItemAdd(query.merging(changes) { _, value in value } as CFDictionary, nil) == errSecSuccess
-        }
-        return status == errSecSuccess
+        return access(silently: false) {
+            let status = SecItemUpdate(query as CFDictionary, changes as CFDictionary)
+            if status == errSecItemNotFound {
+                return SecItemAdd(query.merging(changes) { _, value in value } as CFDictionary, nil)
+            }
+            return status
+        } == errSecSuccess
     }
 
     static var geminiKey: String {
@@ -40,7 +62,7 @@ enum KeychainHelper {
         ]
         
         var result: AnyObject?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        let status = access(silently: true) { SecItemCopyMatching(query as CFDictionary, &result) }
         
         guard status == errSecSuccess,
               let data = result as? Data,
@@ -58,7 +80,7 @@ enum KeychainHelper {
             kSecAttrAccount as String: key
         ]
         
-        let status = SecItemDelete(query as CFDictionary)
+        let status = access(silently: false) { SecItemDelete(query as CFDictionary) }
         return status == errSecSuccess || status == errSecItemNotFound
     }
 }

@@ -13,6 +13,9 @@ struct LibrarySettingsView: View {
     @State private var model = UserDefaults.standard.string(forKey: "geminiModelName") ?? "gemini-flash-latest"
     @AppStorage("useGemini") private var useGemini = false
     @AppStorage("autoSyncEnabled") private var automatic = true
+    #if os(macOS)
+    @AppStorage(GitHubAuth.cliPreference) private var useCLI = false
+    #endif
     @AppStorage("showVisualNotebooks") private var notebooks = true
     @AppStorage("notebooksForAllSources") private var allNotebooks = false
     @State private var message = ""
@@ -27,8 +30,15 @@ struct LibrarySettingsView: View {
                     TextField("Owner", text: $owner)
                     TextField("Repository", text: $repo)
                     TextField("Branch", text: $branch)
-                    SecureField(hasToken ? "Replace GitHub token" : "GitHub token", text: $token)
-                    Text("A token with Contents read and write access backs up your captures. Public repositories can also be read without a token.").font(.caption).foregroundStyle(.secondary)
+                    #if os(macOS)
+                    Toggle("Use this Mac’s GitHub CLI login", isOn: $useCLI)
+                        .onChange(of: useCLI) { _, _ in token = "" }
+                    if useCLI {
+                        Text("Sync uses the active github.com account from gh on this Mac.").font(.caption).foregroundStyle(.secondary)
+                    } else { tokenFields }
+                    #else
+                    tokenFields
+                    #endif
                     Toggle("Sync automatically", isOn: $automatic)
                     Button("Save and sync") {
                         let values = [owner, repo, branch].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -108,12 +118,17 @@ struct LibrarySettingsView: View {
                     } catch { message = error.localizedDescription }
                 }
             }
-            .onAppear { hasToken = GitHubAuth.shared.hasAuthentication(); hasKey = !KeychainHelper.geminiKey.isEmpty }
+            .onAppear { hasToken = GitHubAuth.shared.getPAT()?.nonEmpty != nil; hasKey = !KeychainHelper.geminiKey.isEmpty }
             .onChange(of: useGemini) { _, _ in LLMManager.shared.refreshGeminiConfig() }
             #if os(iOS)
             .textInputAutocapitalization(.never).autocorrectionDisabled()
             #endif
         }
+    }
+
+    @ViewBuilder private var tokenFields: some View {
+        SecureField(hasToken ? "Replace GitHub token" : "GitHub token", text: $token)
+        Text("A token with Contents read and write access backs up your captures. Public repositories can also be read without a token.").font(.caption).foregroundStyle(.secondary)
     }
 
     private func prepareNotebooks() {
