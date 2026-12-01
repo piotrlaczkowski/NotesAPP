@@ -34,7 +34,9 @@ struct VisualNotebookView: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }.accessibilityLabel("Close visual notebook")
+                }
                 ToolbarItem(placement: .primaryAction) {
                     if let export { ShareLink(item: export) { Label("Share PNG", systemImage: "square.and.arrow.up") } }
                 }

@@ -3,6 +3,7 @@ import CoreGraphics
 
 final class LibraryStudioTests: XCTestCase {
     @MainActor func testSearchNotebookAndVisibleGraphAfterZoomAndFit() throws {
+        continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-autoSyncEnabled", "NO", "-useGemini", "NO", "-notebooksForAllSources", "YES", "-showVisualNotebooks", "YES", "-libraryShowsCards", "YES"]
         app.launch()
@@ -32,10 +33,15 @@ final class LibraryStudioTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["PNG ready to share."].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Share PNG"].exists)
         attach(app.screenshot(), as: "Generated visual notebook")
-        app.buttons["Done"].firstMatch.tap()
-        app.buttons["Done"].firstMatch.tap()
+        app.buttons["Close visual notebook"].tap()
+        let reader = app.buttons["Close source reader"]
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: reader)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed)
+        reader.tap()
+        app.terminate()
+        app.launch()
         let graphTab = app.tabBars.buttons["Topic graph"].firstMatch
-        if !graphTab.isHittable, app.buttons["Cancel"].firstMatch.exists { app.buttons["Cancel"].firstMatch.tap() }
+        XCTAssertTrue(graphTab.waitForExistence(timeout: 10))
         graphTab.tap()
         let plot = app.descendants(matching: .any).matching(identifier: "graph-plot").firstMatch
         XCTAssertTrue(plot.waitForExistence(timeout: 10))
@@ -44,9 +50,11 @@ final class LibraryStudioTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(plot.frame.minX, app.frame.minX - 1)
         XCTAssertGreaterThan(try coloredPixels(in: plot.screenshot()), 8, "First visible frame should contain community nodes")
         app.buttons["Zoom in"].tap()
-        let start = plot.coordinate(withNormalizedOffset: .init(dx: 0.02, dy: 0.05))
-        start.press(forDuration: 0.2, thenDragTo: plot.coordinate(withNormalizedOffset: .init(dx: 0.95, dy: 0.88)))
+        XCTAssertTrue(app.staticTexts["125%"].waitForExistence(timeout: 5))
+        let start = plot.coordinate(withNormalizedOffset: .init(dx: 0.12, dy: 0.12))
+        start.press(forDuration: 0.2, thenDragTo: plot.coordinate(withNormalizedOffset: .init(dx: 0.88, dy: 0.85)))
         app.buttons["Fit graph"].tap()
+        XCTAssertTrue(app.staticTexts["100%"].waitForExistence(timeout: 5))
         XCTAssertGreaterThan(try coloredPixels(in: plot.screenshot()), 8, "Fit should return visible sources")
         attach(app.screenshot(), as: "Knowledge graph after fitting")
     }
@@ -57,10 +65,10 @@ final class LibraryStudioTests: XCTestCase {
 
     private func coloredPixels(in screenshot: XCUIScreenshot) throws -> Int {
         let image = try XCTUnwrap(screenshot.image.cgImage)
-        let side = 100
+        let side = 256
         var rgba = [UInt8](repeating: 0, count: side*side*4)
         return try rgba.withUnsafeMutableBytes { raw in
-            let ctx = try XCTUnwrap(CGContext(data: raw.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side*4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            let ctx = try XCTUnwrap(CGContext(data: raw.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side*4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue))
             ctx.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
             var colored = 0
             for i in stride(from: 0, to: raw.count, by: 4) {

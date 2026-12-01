@@ -94,7 +94,9 @@ struct NoteDetailView: View {
             .navigationBarTitleDisplayMode(.inline)
             #endif
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { dismiss() }.accessibilityLabel("Close source reader")
+                }
                 ToolbarItemGroup(placement: .primaryAction) {
                     Button("Edit") { editing = n }
                     Menu {
