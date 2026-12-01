@@ -11,26 +11,41 @@ jobs:
   verify:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Start an iPhone simulator while the native targets build
         run: |
           device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for r,ds in json.load(sys.stdin)["devices"].items() if ".iOS-" in r for d in ds if d["name"].startswith("iPhone")))')
           echo "CAPTURE_SIMULATOR=$device" >> "$GITHUB_ENV"
           xcrun simctl boot "$device" || xcrun simctl bootstatus "$device" -b
-      - run: command -v xcodegen || brew install xcodegen
+      - name: Install the pinned XcodeGen release
+        run: |
+          archive="$RUNNER_TEMP/xcodegen.zip"
+          curl --fail --location --silent --show-error --retry 3 \
+            https://github.com/yonaskolb/XcodeGen/releases/download/2.44.1/xcodegen.zip --output "$archive"
+          echo "a2e905fb68446e9bb4008cdfe2e13e3f176d0cbcca828b71770f8e53fca91b73  $archive" | shasum -a 256 --check --status
+          unzip -q "$archive" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
       - run: make test export-mac build-ios
       - name: Verify offline capture and recovery in an iPhone simulator
         run: |
           xcrun simctl bootstatus "$CAPTURE_SIMULATOR" -b
           python3 scripts/check_simulator.py "$CAPTURE_SIMULATOR" build/xcode/Build/Products/Release-iphonesimulator/NotesApp.app
       - name: Exercise library search, notebook export and graph rendering on iPhone
+        id: studio
         run: |
           xcodebuild -project NotesApp.xcodeproj -scheme NotesApp -configuration Release \
             -destination "platform=iOS Simulator,id=$CAPTURE_SIMULATOR" -derivedDataPath build/xcode \
+            -resultBundlePath "$RUNNER_TEMP/LibraryStudio.xcresult" \
             -parallel-testing-enabled NO -only-testing:AppUITests/LibraryStudioTests test
+      - name: Save iPhone diagnostics when the interface test fails
+        if: failure() && steps.studio.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: LibraryStudio-diagnostics
+          path: ${{ runner.temp }}/LibraryStudio.xcresult
       - name: Compile the device app and embedded share extension
         run: xcodebuild -project NotesApp.xcodeproj -scheme NotesApp -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: NotesAppMac
           path: build/NotesAppMac.zip
@@ -40,7 +55,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions: {contents: write}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with: {name: NotesAppMac}
       - name: Attach the verified Mac build to the release
         env:
