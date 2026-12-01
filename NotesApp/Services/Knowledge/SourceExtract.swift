@@ -37,7 +37,14 @@ struct SourceExtract {
     var recommendation: String? { matching(["we recommend", "if you need", "practitioners can", "future work should", "we suggest testing"]).first }
 
     func concepts(title: String, startingWith tags: [String]) -> [String] {
-        var result = tags
+        func signature(_ term: String) -> String {
+            KnowledgeIndex.normalize(term).split(separator: " ").map {
+                if ["tune", "tunes", "tuned", "tuning"].contains($0) { return "tune" }
+                return $0.count > 3 && $0.hasSuffix("s") && !$0.hasSuffix("ss") ? String($0.dropLast()) : String($0)
+            }.joined(separator: " ")
+        }
+        var seen = Set<String>()
+        var result = tags.filter { seen.insert(signature($0)).inserted }
         var frequency = [String: Int]()
         let nounHeads: Set<String> = ["model", "models", "learning", "network", "networks", "training", "system", "systems", "data"]
         let modifiers: Set<String> = ["fine", "better", "new", "small", "large", "higher", "lower", "different", "same", "many", "more", "fewer", "prior", "first", "second"]
@@ -55,7 +62,14 @@ struct SourceExtract {
         let ranked = frequency.keys.filter { frequency[$0]! > 1 }.sorted {
             frequency[$0] == frequency[$1] ? $0 < $1 : frequency[$0]! > frequency[$1]!
         }
-        for phrase in ranked where !result.contains(phrase) {
+        let pattern = #"\b[A-Z][A-Z0-9]{2,}(?: [A-Z]{2,})?\b"#
+        let sample = excerpts.joined(separator: " ")
+        let names = (try? NSRegularExpression(pattern: pattern))?.matches(in: sample, range: NSRange(sample.startIndex..., in: sample))
+            .compactMap { Range($0.range, in: sample).map { String(sample[$0]) } }
+            .filter { !["PDF", "DOI", "URL", "HTML", "HTTP", "HTTPS", "ABSTRACT"].contains($0) } ?? []
+        var uniqueNames = Set<String>()
+        let benchmarks = names.filter { uniqueNames.insert($0).inserted }.prefix(2)
+        for phrase in Array(ranked.prefix(1)) + benchmarks + ranked where seen.insert(signature(phrase)).inserted {
             result.append(phrase)
             if result.count >= 5 { break }
         }

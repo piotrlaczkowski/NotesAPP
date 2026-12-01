@@ -50,6 +50,19 @@ struct SourceNotebook {
         concepts = extract.concepts(title: note.title, startingWith: tags)
     }
 
+    var finding: String? {
+        steps.first { $0.title == "Reported result" || $0.title == "Added value" }?.text
+    }
+    var reportedMeasure: String? {
+        let pattern = #"(?i)(?<![A-Za-z0-9.])\d+(?:\.\d+)?(?:\s*(?:to|–|—|--|-)\s*\d+(?:\.\d+)?)?\s*(?:percentage points?|points?\b|\\?%|milliseconds?\b|seconds?\b|hours?\b|times\b|×)"#
+        for sentence in evidence {
+            if let range = sentence.range(of: pattern, options: .regularExpression) {
+                return String(sentence[range]).replacingOccurrences(of: "\\\\%", with: "%")
+            }
+        }
+        return nil
+    }
+
     static func shorten(_ text: String, to limit: Int) -> String {
         let clean = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         guard clean.count > limit else { return clean }

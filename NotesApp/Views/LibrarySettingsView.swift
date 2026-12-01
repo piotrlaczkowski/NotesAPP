@@ -22,6 +22,9 @@ struct LibrarySettingsView: View {
     @State private var importing = false
     @State private var preparing = false
     @State private var notebookStatus = ""
+    @AppStorage(NotebookTheme.preference) private var notebookTheme = NotebookTheme.daylight
+    @AppStorage(NotebookLayout.preference) private var notebookLayout = NotebookLayout.briefing
+    @AppStorage("notebookImageModel") private var imageModel = NotebookIllustration.defaultModel
 
     var body: some View {
         NavigationStack {
@@ -85,6 +88,9 @@ struct LibrarySettingsView: View {
                     Toggle("Show visual notebooks", isOn: $notebooks)
                     if notebooks {
                         Picker("Show for", selection: $allNotebooks) { Text("Research papers").tag(false); Text("All sources").tag(true) }
+                        Picker("Color palette", selection: $notebookTheme) { ForEach(NotebookTheme.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
+                        Picker("Layout", selection: $notebookLayout) { ForEach(NotebookLayout.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
+                        if useGemini { TextField("Gemini image model", text: $imageModel) }
                         Button(preparing ? "Preparing notebooks…" : "Prepare offline notebooks") { prepareNotebooks() }.disabled(preparing)
                         #if os(macOS)
                         Button("Show saved notebook images") {
@@ -95,7 +101,7 @@ struct LibrarySettingsView: View {
                         }
                         #endif
                         if !notebookStatus.isEmpty { Text(notebookStatus).font(.caption).foregroundStyle(.secondary) }
-                        Text("Open a paper’s illustrated brief from its card or reader. The share button exports a PNG from the saved evidence.").font(.caption).foregroundStyle(.secondary)
+                        Text("Generate PNG works offline. Illustrate with Gemini sends the saved brief to your image model when you request a drawing. The illustration is saved on this device.").font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 Section("Library recovery") {

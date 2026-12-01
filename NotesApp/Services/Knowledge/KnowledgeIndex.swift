@@ -81,33 +81,7 @@ enum KnowledgeIndex {
     }
 
     static func search(_ notes: [Note], query: String) -> [Note] {
-        let terms = normalize(query).split(separator: " ").map(String.init)
-        guard !terms.isEmpty else { return notes }
-        return notes.compactMap { note -> (Note, Int)? in
-            let title = normalize(note.title)
-            let labels = normalize((topics(note) + note.tags + [note.category ?? "", note.url?.absoluteString ?? ""]).joined(separator: " "))
-            let descriptions = [note.summary, note.annotation ?? "", note.whatIsIt ?? "", note.whyAdvantageous ?? "", note.potentialApplications, note.impactStatement]
-            let evidence = (note.assessment?.evidence ?? []) + (note.assessment?.limitations ?? [])
-            let wiki = note.wikiBrief
-            let wikiText = [wiki?.summary ?? "", wiki?.whyKeep ?? "", wiki?.contribution ?? ""] + (wiki?.insights ?? [])
-            let guide = note.assessment?.guide ?? wiki?.guide
-            let actions = [guide?.problem, guide?.method, guide?.addedValue].compactMap { $0 } + (guide?.nextSteps ?? []) + (guide?.openQuestions ?? [])
-            let saved = descriptions + note.keyInsights + evidence + actions
-            let wikiEvidence = (wiki?.evidence ?? []) + (wiki?.limitations ?? [])
-            let brief = normalize((saved + wikiText + wikiEvidence).joined(separator: " "))
-            var body: String?
-            var score = 0
-            for term in terms {
-                if title.contains(term) { score += 12 }
-                else if labels.contains(term) { score += 8 }
-                else if brief.contains(term) { score += 4 }
-                else {
-                    if body == nil { body = normalize(note.content) }
-                    guard body?.contains(term) == true else { return nil }
-                    score += 1
-                }
-            }
-            return (note, score)
-        }.sorted { $0.1 == $1.1 ? $0.0.dateCreated > $1.0.dateCreated : $0.1 > $1.1 }.map(\.0)
+        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return notes }
+        return LibrarySearch(notes).find(.init(query: query), includeAll: true).map(\.note)
     }
 }

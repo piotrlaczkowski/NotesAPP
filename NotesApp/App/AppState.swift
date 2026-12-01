@@ -16,7 +16,6 @@ final class AppState: ObservableObject {
     @Published var graphTopic = ""
     @Published var graphSource: UUID?
     @Published var searching = false
-    @Published var tagFilter = ""
     var captureTags: [String] = []
 
     func openCapture(tags: [String] = []) {

@@ -7,6 +7,7 @@ struct GraphMotion {
     private var resting = [CGPoint]()
     private var velocity = [CGPoint]()
     private var springs = [(a: Int, b: Int, length: CGFloat, strength: CGFloat)]()
+    private(set) var homeBounds = GraphViewport.bounds(of: [])
     var local = [Int: Int]()
     var anchors = [Int: CGPoint]()
 
@@ -56,6 +57,7 @@ struct GraphMotion {
                                                 y: center.y + sin(angle) * r * rect.height * 0.43)
             }
         }
+        homeBounds = GraphViewport.bounds(of: points)
         resting = points
         velocity = Array(repeating: .zero, count: points.count)
         for edge in slice.edges {

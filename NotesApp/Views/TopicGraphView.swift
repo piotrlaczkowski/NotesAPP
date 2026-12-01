@@ -5,6 +5,7 @@ struct TopicGraphView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var graph = ResearchGraph()
     @State private var revision = 0
+    @State private var loading = true
     @State private var filter = ResearchGraph.Filter()
     @State private var selected: Int?
     @State private var neighborhood = false
@@ -32,10 +33,11 @@ struct TopicGraphView: View {
                 #if os(iOS)
                 .fullScreenCover(isPresented: $expanded) { expandedExplorer }
                 #else
-                .sheet(isPresented: $expanded) { expandedExplorer.frame(minWidth: 700, minHeight: 540) }
+                .sheet(isPresented: $expanded) { expandedExplorer.frame(minWidth: 410, idealWidth: 1000, minHeight: 420, idealHeight: 740) }
                 #endif
         }
         .task(id: state.notes) {
+            loading = true
             let input = state.notes
             let work = Task.detached(priority: .userInitiated) { ResearchGraph.build(input) }
             let updated = await withTaskCancellationHandler(operation: { await work.value }, onCancel: { work.cancel() })
@@ -47,6 +49,7 @@ struct TopicGraphView: View {
             selected = chosen.flatMap { id in updated.nodes.firstIndex { $0.note.id == id } }
             if selected != nil { state.graphSource = nil }
             revision += 1
+            loading = false
         }
         .onChange(of: state.graphTopic, initial: true) { _, topic in
             if !topic.isEmpty { filter = ResearchGraph.Filter(); filter.topic = topic; neighborhood = false; selected = nil }
@@ -82,7 +85,7 @@ struct TopicGraphView: View {
         let groups = Set(visible.nodes.map { graph.nodes[$0].community }.filter { $0 >= 0 }).count
         return GeometryReader { geo in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 12) {
                     HStack(alignment: .firstTextBaseline) {
                         Text("Source communities").font(.system(.title, design: .serif).weight(.medium))
                         Spacer()
@@ -93,13 +96,16 @@ struct TopicGraphView: View {
                     Text("\(visible.nodes.count) sources · \(visible.edges.count) connections · \(groups) \(groups == 1 ? "community" : "communities")")
                         .font(.subheadline).foregroundStyle(.secondary)
                     filters
-                    if visible.nodes.isEmpty {
+                    if loading && graph.nodes.isEmpty {
+                        ProgressView("Laying out sources…").frame(maxWidth: .infinity, minHeight: 180)
+                    } else if visible.nodes.isEmpty {
                         ContentUnavailableView("No sources in this view", systemImage: "point.3.connected.trianglepath.dotted",
                                                description: Text(graph.nodes.isEmpty ? "Sources appear here as you collect them." : "Change the search or reset your filters."))
                     } else {
                         GraphCanvas(graph: graph, slice: visible, selected: $selected, expand: large ? nil : { expanded = true })
                             .id(SceneID(version: revision, filter: filter, focus: focus))
-                            .frame(height: large ? max(300, geo.size.height * 0.59) : min(470, max(280, geo.size.height * 0.43)))
+                            .frame(maxWidth: .infinity)
+                            .frame(height: large ? max(265, geo.size.height * 0.67) : min(530, max(255, geo.size.height * 0.51)))
                         if let active { inspector(active, edges: visible.edges) }
                         else {
                             Text("Tap a source to see its connections. Drag nodes to move them, or drag the background to pan.")
@@ -122,7 +128,7 @@ struct TopicGraphView: View {
                         } label: { Label("Browse sources (\(visible.nodes.count))", systemImage: "list.bullet") }
                         if !filter.topic.isEmpty { projectAction }
                     }
-                }.padding().frame(maxWidth: large ? 1400 : 1100).frame(maxWidth: .infinity)
+                }.padding().frame(maxWidth: large ? 1400 : 1150).frame(width: geo.size.width)
             }
         }
         .sensoryFeedback(.selection, trigger: active)
